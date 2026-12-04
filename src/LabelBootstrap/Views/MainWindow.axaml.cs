@@ -16,6 +16,7 @@ public partial class MainWindow : Window
     private readonly GitHubCliAuthentication authentication;
     private readonly GitHubRepositoryService repositories;
     private readonly PresetStore presets;
+    private readonly GitHubConnectionPreference connectionPreference;
     private readonly CancellationTokenSource lifetime = new();
     private readonly ObservableCollection<LabelRow> editor = [];
 
@@ -29,13 +30,16 @@ public partial class MainWindow : Window
     private bool editing;
     private bool busy;
 
-    public MainWindow() : this(new GitHubCliAuthentication(), new GitHubRepositoryService(), new PresetStore()) { }
+    public MainWindow() : this(new GitHubCliAuthentication(), new GitHubRepositoryService(),
+        new PresetStore(), new GitHubConnectionPreference()) { }
 
-    internal MainWindow(GitHubCliAuthentication authentication, GitHubRepositoryService repositories, PresetStore presets)
+    internal MainWindow(GitHubCliAuthentication authentication, GitHubRepositoryService repositories,
+        PresetStore presets, GitHubConnectionPreference connectionPreference)
     {
         this.authentication = authentication;
         this.repositories = repositories;
         this.presets = presets;
+        this.connectionPreference = connectionPreference;
         InitializeComponent();
         EditorList.ItemsSource = editor;
         Opened += OnOpened;
@@ -67,7 +71,9 @@ public partial class MainWindow : Window
             SetBusy(false);
         }
 
-        if (!lifetime.IsCancellationRequested)
+        if (connectionPreference.IsSignedOut)
+            ConnectionText.Text = "Signed out of Label Bootstrap.";
+        else if (!lifetime.IsCancellationRequested)
             await ConnectAsync(allowBrowserSignIn: false);
     }
 
@@ -104,6 +110,9 @@ public partial class MainWindow : Window
             ConnectionText.Text = $"Signed in as @{account}. Loading repositories…";
             var token = await authentication.GetAccessTokenAsync(connection.Token);
             var choices = await repositories.ListWritableRepositoriesAsync(token, connection.Token);
+            if (allowBrowserSignIn)
+                connectionPreference.ResumeSignIn();
+
             var selection = loadedAccount == account ? RepositoryPicker.SelectedItem as GitHubRepository : null;
             loadedAccount = account;
             githubToken = token;
@@ -132,6 +141,12 @@ public partial class MainWindow : Window
             ClearConnection();
             ConnectionText.Text = "";
             ReportConnectionError("GitHub returned an unreadable repository list.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ClearConnection();
+            ConnectionText.Text = "";
+            ReportConnectionError("Could not save your GitHub connection preference.");
         }
         catch (OperationCanceledException) when (!lifetime.IsCancellationRequested)
         {
@@ -179,6 +194,25 @@ public partial class MainWindow : Window
 
     private void CancelSignInClicked(object? sender, RoutedEventArgs e) => signInCancellation?.Cancel();
 
+    private void SignOutClicked(object? sender, RoutedEventArgs e)
+    {
+        if (loadedAccount is null || busy || editing)
+            return;
+
+        ClearConnection();
+        ConnectionText.Text = "Signed out of Label Bootstrap.";
+        ConnectionError.IsVisible = false;
+        ResultText.Text = "";
+        try
+        {
+            connectionPreference.RememberSignOut();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ReportConnectionError("Could not remember sign-out for the next launch.");
+        }
+    }
+
     private void SearchChanged(object? sender, TextChangedEventArgs e)
     {
         if (ready)
@@ -206,6 +240,7 @@ public partial class MainWindow : Window
         loadedAccount = null;
         githubToken = null;
         repositoryChoices = [];
+        RepositorySearch.Text = "";
         UpdateRepositoryChoices(null);
     }
 
@@ -322,6 +357,8 @@ public partial class MainWindow : Window
     {
         ConnectButton.Content = loadedAccount is null ? "Sign in to GitHub" : "Refresh GitHub";
         ConnectButton.IsEnabled = ready && !busy && !editing;
+        SignOutButton.IsVisible = loadedAccount is not null;
+        SignOutButton.IsEnabled = ConnectButton.IsEnabled;
         RepositorySearch.IsEnabled = ready && !busy && !editing && githubToken is not null;
         RepositoryPicker.IsEnabled = RepositorySearch.IsEnabled;
         EditButton.IsEnabled = ready && !busy;
