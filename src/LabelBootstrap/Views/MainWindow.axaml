@@ -6,12 +6,14 @@
         Title="Label Bootstrap" Width="870" Height="610" MinWidth="650" MinHeight="460">
   <Grid RowDefinitions="Auto,*,Auto" Margin="26" RowSpacing="16">
     <StackPanel Spacing="8">
-      <Grid ColumnDefinitions="Auto,*,1.25*" ColumnSpacing="10">
+      <Grid ColumnDefinitions="Auto,Auto,*,1.25*" ColumnSpacing="10">
         <Button x:Name="ConnectButton" Content="Sign in to GitHub" Click="ConnectClicked"
                 VerticalAlignment="Stretch" />
-        <TextBox x:Name="RepositorySearch" Grid.Column="1" PlaceholderText="Search repositories"
+        <Button x:Name="SignOutButton" Grid.Column="1" Content="Sign out" Click="SignOutClicked"
+                VerticalAlignment="Stretch" IsVisible="False" />
+        <TextBox x:Name="RepositorySearch" Grid.Column="2" PlaceholderText="Search repositories"
                  AutomationProperties.Name="Search repositories" TextChanged="SearchChanged" />
-        <ComboBox x:Name="RepositoryPicker" Grid.Column="2" PlaceholderText="Select repository"
+        <ComboBox x:Name="RepositoryPicker" Grid.Column="3" PlaceholderText="Select repository"
                   AutomationProperties.Name="Repository" SelectionChanged="RepositoryChanged"
                   HorizontalAlignment="Stretch">
           <ComboBox.ItemTemplate>
