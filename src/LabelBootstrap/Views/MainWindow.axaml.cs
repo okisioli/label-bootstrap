@@ -20,7 +20,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<LabelRow> editor = [];
 
     private GitHubRepository[] repositoryChoices = [];
-    private LabelPresetEntry[] savedPreset = [];
+    private LabelPreset savedPreset = new([]);
     private CancellationTokenSource? signInCancellation;
     private string? githubToken;
     private string? loadedAccount;
@@ -218,8 +218,9 @@ public partial class MainWindow : Window
     private void EditClicked(object? sender, RoutedEventArgs e)
     {
         editor.Clear();
-        foreach (var label in savedPreset)
+        foreach (var label in savedPreset.Labels)
             editor.Add(LabelRow.FromPreset(label));
+        ForceLowercaseSwitch.IsChecked = savedPreset.ForceLowercase;
         ResultText.Text = "";
         SetEditing(true);
     }
@@ -239,7 +240,8 @@ public partial class MainWindow : Window
         SetBusy(true);
         try
         {
-            var next = editor.Select(row => row.ToPreset()).ToArray();
+            var next = new LabelPreset(editor.Select(row => row.ToPreset()).ToArray(),
+                ForceLowercaseSwitch.IsChecked == true);
             await presets.SaveAsync(next, lifetime.Token);
             savedPreset = next;
             presetLoaded = true;
@@ -269,7 +271,7 @@ public partial class MainWindow : Window
         ResultText.Text = $"Applying labels to {repository.FullName}…";
         try
         {
-            var result = await repositories.ApplyAsync(repository, savedPreset, token, lifetime.Token);
+            var result = await repositories.ApplyAsync(repository, savedPreset.EffectiveLabels(), token, lifetime.Token);
             var changes = $"Added {result.Created}, updated {result.Updated}, deleted {result.Deleted}.";
             ResultText.Text = result.Failure is null
                 ? $"{repository.FullName}: {changes}"
@@ -296,13 +298,14 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ShowPreset() => PresetList.ItemsSource = savedPreset.Select(LabelRow.FromPreset).ToArray();
+    private void ShowPreset() => PresetList.ItemsSource = savedPreset.EffectiveLabels().Select(LabelRow.FromPreset).ToArray();
 
     private void SetEditing(bool value)
     {
         editing = value;
         PresetList.IsVisible = !value;
         EditorScroll.IsVisible = value;
+        FormatOptions.IsVisible = value;
         MainActions.IsVisible = !value;
         EditorActions.IsVisible = value;
         UpdateControls();
@@ -323,6 +326,7 @@ public partial class MainWindow : Window
         EditButton.IsEnabled = ready && !busy;
         SaveButton.IsEnabled = !busy;
         EditorScroll.IsEnabled = !busy;
+        FormatOptions.IsEnabled = !busy;
         EditorActions.IsEnabled = !busy;
         ApplyButton.IsEnabled = ready && !busy && presetLoaded && githubToken is not null
             && RepositoryPicker.SelectedItem is GitHubRepository;
