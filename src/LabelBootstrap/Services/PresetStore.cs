@@ -40,7 +40,7 @@ internal sealed class PresetStore
         }
     }
 
-    public async Task SaveAsync(LabelPreset preset, CancellationToken cancellationToken)
+    public void Save(LabelPreset preset)
     {
         Validate(preset.Labels, compareSeparators: true);
         var directory = Path.GetDirectoryName(path)!;
@@ -48,8 +48,8 @@ internal sealed class PresetStore
         var temporaryPath = Path.Combine(directory, $"{Guid.NewGuid():N}.tmp");
         try
         {
-            await using (var stream = File.Create(temporaryPath))
-                await JsonSerializer.SerializeAsync(stream, preset, JsonOptions, cancellationToken);
+            using (var stream = File.Create(temporaryPath))
+                JsonSerializer.Serialize(stream, preset, JsonOptions);
             File.Move(temporaryPath, path, overwrite: true);
         }
         finally

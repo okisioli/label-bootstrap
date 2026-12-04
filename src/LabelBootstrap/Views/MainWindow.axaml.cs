@@ -2,15 +2,14 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
-using System.Windows.Input;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Xaml.Interactivity;
 using LabelBootstrap.Models;
 using LabelBootstrap.Services;
 using LabelBootstrap.ViewModels;
 using Okisioli.Teacups.Auth.GitHub;
-using Okisioli.Teacups.UI.Behaviors.Avalonia;
 
 namespace LabelBootstrap.Views;
 
@@ -21,7 +20,7 @@ public partial class MainWindow : Window
     private readonly PresetStore presets;
     private readonly GitHubConnectionPreference connectionPreference;
     private readonly CancellationTokenSource lifetime = new();
-    private readonly ObservableCollection<LabelRow> editor = [];
+    private readonly ObservableCollection<LabelRow> labels = [];
 
     private LabelPreset savedPreset = new([]);
     private CancellationTokenSource? signInCancellation;
@@ -29,7 +28,8 @@ public partial class MainWindow : Window
     private string? loadedAccount;
     private bool ready;
     private bool presetLoaded;
-    private bool editing;
+    private TextBox? cellEditor;
+    private LabelRow? newLabel;
     private bool busy;
 
     public MainWindow() : this(new GitHubCliAuthentication(), new GitHubRepositoryService(),
@@ -43,11 +43,8 @@ public partial class MainWindow : Window
         this.presets = presets;
         this.connectionPreference = connectionPreference;
         InitializeComponent();
-        Interaction.GetBehaviors(PresetList).Add(new ListBoxDoubleClickBehavior
-        {
-            Command = new EditLabelsCommand(this)
-        });
-        EditorList.ItemsSource = editor;
+        PresetGrid.ItemsSource = labels;
+        PresetGrid.AddHandler(KeyDownEvent, LabelGridKeyDown, RoutingStrategies.Tunnel);
         Opened += OnOpened;
         Closed += (_, _) => lifetime.Cancel();
         UpdateControls();
@@ -61,7 +58,8 @@ public partial class MainWindow : Window
         {
             savedPreset = (await presets.LoadAsync(lifetime.Token)) with { ForceLowercase = true, ForceHyphens = true };
             presetLoaded = true;
-            ShowPreset();
+            foreach (var label in savedPreset.Labels)
+                labels.Add(new LabelRow(label));
         }
         catch (Exception error) when (error is JsonException or InvalidDataException or IOException or UnauthorizedAccessException)
         {
@@ -205,7 +203,7 @@ public partial class MainWindow : Window
 
     private void SignOutClicked(object? sender, RoutedEventArgs e)
     {
-        if (loadedAccount is null || busy || editing)
+        if (loadedAccount is null || busy)
             return;
 
         ClearConnection();
@@ -263,72 +261,181 @@ public partial class MainWindow : Window
         ConnectionError.IsVisible = true;
     }
 
-    private void EditClicked(object? sender, RoutedEventArgs e) => BeginEdit();
-
-    private bool CanEdit => ready && !busy && !editing;
-
-    private void BeginEdit()
+    private void LabelCellBeginningEdit(object? sender, DataGridBeginningEditEventArgs e)
     {
-        if (!CanEdit)
+        // The grid normally starts editing on any click in its current cell.
+        if (e.EditingEventArgs is PointerPressedEventArgs { ClickCount: < 2 })
+            e.Cancel = true;
+    }
+
+    private void LabelCellPreparingForEdit(object? sender, DataGridPreparingCellForEditEventArgs e)
+    {
+        cellEditor = e.EditingElement as TextBox;
+        cellEditor?.SelectAll();
+    }
+
+    private void LabelGridKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None)
             return;
 
-        editor.Clear();
-        foreach (var label in savedPreset.Labels)
-            editor.Add(LabelRow.FromPreset(label));
-        ResultText.Text = "";
-        SetEditing(true);
+        if (e.Key == Key.Enter && ReferenceEquals(e.Source, cellEditor))
+        {
+            e.Handled = true;
+            PresetGrid.CommitEdit();
+        }
+        else if (e.Key == Key.Escape && ReferenceEquals(e.Source, cellEditor))
+        {
+            e.Handled = true;
+            var draft = cellEditor?.DataContext as LabelRow;
+            if (PresetGrid.CancelEdit())
+            {
+                ResultText.Text = "";
+                if (draft is not null && draft == newLabel)
+                    DiscardNewLabel();
+            }
+        }
+        else if (e.Key == Key.Enter && cellEditor is null && e.Source is DataGrid
+                 && PresetGrid.CurrentColumn is { IsReadOnly: false })
+        {
+            e.Handled = PresetGrid.BeginEdit(e);
+        }
     }
 
-    private void CancelEditClicked(object? sender, RoutedEventArgs e)
+    private void LabelCellEditEnding(object? sender, DataGridCellEditEndingEventArgs e)
     {
-        if (editing && !busy)
-            SetEditing(false);
+        if (e.EditAction != DataGridEditAction.Commit || e.Row.DataContext is not LabelRow label
+            || e.EditingElement is not TextBox textBox)
+            return;
+
+        var text = textBox.Text?.Trim() ?? "";
+        var entry = e.Column == PresetGrid.Columns[1]
+            ? label.Entry with { Name = text }
+            : label.Entry with { Description = text };
+
+        if (e.Column == PresetGrid.Columns[1] && text.Length == 0)
+        {
+            ResultText.Text = "Enter a label name.";
+            e.Cancel = true;
+            return;
+        }
+
+        e.Cancel = !TryUpdateLabel(label, entry);
     }
 
-    private void AddLabelClicked(object? sender, RoutedEventArgs e) => editor.Add(new LabelRow());
+    private void LabelCellEditEnded(object? sender, DataGridCellEditEndedEventArgs e) => cellEditor = null;
+
+    private void AddLabelClicked(object? sender, RoutedEventArgs e)
+    {
+        if (!PresetGrid.CommitEdit())
+            return;
+
+        if (newLabel is null)
+        {
+            newLabel = new LabelRow(new LabelPresetEntry("", "808080"));
+            labels.Add(newLabel);
+        }
+
+        var nameColumn = PresetGrid.Columns[1];
+        PresetGrid.SelectedItem = newLabel;
+        PresetGrid.CurrentColumn = nameColumn;
+        PresetGrid.ScrollIntoView(newLabel, nameColumn);
+        PresetGrid.Focus();
+        PresetGrid.BeginEdit();
+        UpdateControls();
+    }
 
     private void RemoveLabelClicked(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: LabelRow label })
-            editor.Remove(label);
-    }
-
-    private async void SaveLabelsClicked(object? sender, RoutedEventArgs e) => await SaveLabelsAsync();
-
-    private async void EditorTextSubmitted(object? sender, TextSubmittedEventArgs e) => await SaveLabelsAsync();
-
-    private async Task SaveLabelsAsync()
-    {
-        if (!editing || busy)
+        if (sender is not Button { DataContext: LabelRow label })
             return;
 
-        SetBusy(true);
+        if (label == newLabel)
+        {
+            PresetGrid.CancelEdit();
+            DiscardNewLabel();
+        }
+        else if (PresetGrid.CommitEdit() && TrySavePreset(labels.Where(row => row != label && !row.IsNew)
+                     .Select(row => row.Entry)))
+        {
+            labels.Remove(label);
+        }
+    }
+
+    private void DiscardNewLabel()
+    {
+        if (newLabel is not { } draft)
+            return;
+
+        newLabel = null;
+        labels.Remove(draft);
+        UpdateControls();
+    }
+
+    private void LabelColorClicked(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: LabelRow label } button
+            || FlyoutBase.GetAttachedFlyout(button) is not Flyout { Content: ColorView view } flyout
+            || !PresetGrid.CommitEdit())
+            return;
+
+        view.DataContext = label;
+        view.Color = label.Color;
+        flyout.ShowAt(button);
+    }
+
+    private void LabelColorClosed(object? sender, EventArgs e)
+    {
+        if (sender is not Flyout { Content: ColorView { DataContext: LabelRow label } view })
+            return;
+
+        view.DataContext = null;
+        if (labels.Contains(label) && view.Color != label.Color)
+        {
+            var color = view.Color;
+            TryUpdateLabel(label, label.Entry with { Color = $"{color.R:X2}{color.G:X2}{color.B:X2}" });
+        }
+    }
+
+    private bool TryUpdateLabel(LabelRow label, LabelPresetEntry entry)
+    {
+        if (entry == label.Entry)
+            return true;
+
+        if (entry.Name.Length != 0 && !TrySavePreset(labels.Where(row => row == label || !row.IsNew)
+                .Select(row => row == label ? entry : row.Entry)))
+            return false;
+
+        label.Update(entry);
+        if (label == newLabel && !label.IsNew)
+        {
+            newLabel = null;
+            UpdateControls();
+        }
+        return true;
+    }
+
+    private bool TrySavePreset(IEnumerable<LabelPresetEntry> entries)
+    {
+        var next = savedPreset with { Labels = entries.ToArray() };
         try
         {
-            var next = new LabelPreset(editor.Select(row => row.ToPreset()).ToArray());
-            await presets.SaveAsync(next, lifetime.Token);
+            presets.Save(next);
             savedPreset = next;
-            presetLoaded = true;
-            ShowPreset();
-            SetEditing(false);
             ResultText.Text = "Label preset saved.";
+            return true;
         }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
         {
             ResultText.Text = $"Could not save the preset. {error.Message}";
-        }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
-        {
-        }
-        finally
-        {
-            SetBusy(false);
+            return false;
         }
     }
 
     private async void ApplyClicked(object? sender, RoutedEventArgs e)
     {
-        if (githubToken is not { } token || SelectedRepository is not { } repository)
+        if (githubToken is not { } token || SelectedRepository is not { } repository
+            || newLabel is not null || !PresetGrid.CommitEdit())
             return;
 
         SetBusy(true);
@@ -362,19 +469,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ShowPreset() => PresetList.ItemsSource = savedPreset.EffectiveLabels().Select(LabelRow.FromPreset).ToArray();
-
-    private void SetEditing(bool value)
-    {
-        editing = value;
-        PresetList.IsVisible = !value;
-        EditorScroll.IsVisible = value;
-        FormatOptions.IsVisible = value;
-        MainActions.IsVisible = !value;
-        EditorActions.IsVisible = value;
-        UpdateControls();
-    }
-
     private void SetBusy(bool value)
     {
         busy = value;
@@ -384,31 +478,16 @@ public partial class MainWindow : Window
     private void UpdateControls()
     {
         ConnectButton.Content = loadedAccount is null ? "Sign in to GitHub" : "Refresh GitHub";
-        ConnectButton.IsEnabled = ready && !busy && !editing;
+        ConnectButton.IsEnabled = ready && !busy;
         SignOutButton.IsVisible = loadedAccount is not null;
         SignOutButton.IsEnabled = ConnectButton.IsEnabled;
-        RepositoryPicker.IsEnabled = ready && !busy && !editing && githubToken is not null;
+        RepositoryPicker.IsEnabled = ready && !busy && githubToken is not null;
         ClearRepositoryButton.IsEnabled = RepositoryPicker.IsEnabled
             && (RepositoryPicker.SelectedItem is not null || !string.IsNullOrEmpty(RepositoryPicker.Text));
-        EditButton.IsEnabled = CanEdit;
-        SaveButton.IsEnabled = !busy;
-        EditorScroll.IsEnabled = !busy;
-        FormatOptions.IsEnabled = !busy;
-        EditorActions.IsEnabled = !busy;
+        PresetGrid.IsEnabled = ready && !busy && presetLoaded;
+        AddLabelButton.IsEnabled = PresetGrid.IsEnabled;
         ApplyButton.IsEnabled = ready && !busy && presetLoaded && githubToken is not null
-            && SelectedRepository is not null;
+            && newLabel is null && SelectedRepository is not null;
     }
 
-    private sealed class EditLabelsCommand(MainWindow window) : ICommand
-    {
-        public event EventHandler? CanExecuteChanged
-        {
-            add { }
-            remove { }
-        }
-
-        public bool CanExecute(object? parameter) => window.CanEdit;
-
-        public void Execute(object? parameter) => window.BeginEdit();
-    }
 }
