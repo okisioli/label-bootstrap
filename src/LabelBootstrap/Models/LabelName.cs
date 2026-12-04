@@ -6,6 +6,13 @@ internal static partial class LabelName
 {
     public static string Hyphenate(string name) => Whitespace().Replace(name.Trim(), "-");
 
+    public static string Format(string name, bool forceLowercase = true, bool forceHyphens = true)
+    {
+        if (forceHyphens)
+            name = Hyphenate(name);
+        return forceLowercase ? name.ToLowerInvariant() : name;
+    }
+
     public static IEnumerable<string> MatchKeys(string name)
     {
         var separated = Hyphenate(name);
