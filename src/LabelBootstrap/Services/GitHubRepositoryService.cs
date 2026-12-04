@@ -24,16 +24,51 @@ internal sealed class GitHubRepositoryService(HttpClient http)
             .ToArray();
     }
 
-    public async Task<LabelApplyResult> ApplyAsync(GitHubRepository repository, LabelPresetEntry[] desired,
+    public async Task<LabelApplyResult> ApplyAsync(GitHubRepository repository, LabelPreset preset,
         string token, CancellationToken cancellationToken)
     {
         if (!repository.CanWrite)
             throw new InvalidOperationException("Select a repository you can write to.");
 
+        var desired = preset.EffectiveLabels();
+        var desiredByName = new Dictionary<string, LabelPresetEntry>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < desired.Length; index++)
+        {
+            // Use the entered name for matching because lowercasing can hide camel-case word boundaries.
+            foreach (var name in LabelName.MatchKeys(preset.Labels[index].Name))
+            {
+                if (!desiredByName.TryAdd(name, desired[index]))
+                    return new LabelApplyResult(0, 0, 0,
+                        $"The preset names “{desiredByName[name].Name}” and “{preset.Labels[index].Name}” are equivalent.");
+            }
+        }
+
         var root = "repos/" + string.Join("/", repository.FullName.Split('/').Select(Uri.EscapeDataString)) + "/labels";
         var existing = await LoadPagesAsync<LabelPresetEntry>(root, token, cancellationToken);
-        var byName = existing.ToDictionary(label => label.Name, StringComparer.OrdinalIgnoreCase);
-        var desiredNames = desired.Select(label => label.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var matchedByName = new Dictionary<string, LabelPresetEntry>(StringComparer.OrdinalIgnoreCase);
+        var extraLabels = new List<LabelPresetEntry>();
+        foreach (var label in existing)
+        {
+            LabelPresetEntry? match = null;
+            foreach (var name in LabelName.MatchKeys(label.Name))
+            {
+                if (!desiredByName.TryGetValue(name, out var candidate))
+                    continue;
+
+                if (match is not null && match != candidate)
+                    return new LabelApplyResult(0, 0, 0,
+                        $"GitHub label “{label.Name}” matches both “{match.Name}” and “{candidate.Name}” in the preset.");
+
+                match = candidate;
+            }
+
+            if (match is null)
+                extraLabels.Add(label);
+            else if (!matchedByName.TryAdd(match.Name, label))
+                return new LabelApplyResult(0, 0, 0,
+                    $"GitHub labels “{matchedByName[match.Name].Name}” and “{label.Name}” both match “{match.Name}”.");
+        }
+
         var created = 0;
         var updated = 0;
         var deleted = 0;
@@ -42,7 +77,7 @@ internal sealed class GitHubRepositoryService(HttpClient http)
         {
             foreach (var label in desired)
             {
-                if (!byName.TryGetValue(label.Name, out var current))
+                if (!matchedByName.TryGetValue(label.Name, out var current))
                 {
                     await ChangeAsync(HttpMethod.Post, root, token,
                         new { label.Name, label.Color, Description = label.Description ?? "" }, cancellationToken);
@@ -66,7 +101,7 @@ internal sealed class GitHubRepositoryService(HttpClient http)
             }
 
             // Keep existing labels if adding or updating the desired labels failed.
-            foreach (var label in existing.Where(label => !desiredNames.Contains(label.Name)))
+            foreach (var label in extraLabels)
             {
                 await ChangeAsync(HttpMethod.Delete, LabelEndpoint(root, label.Name), token,
                     null, cancellationToken);

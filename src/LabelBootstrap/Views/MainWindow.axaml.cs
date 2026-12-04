@@ -221,6 +221,7 @@ public partial class MainWindow : Window
         foreach (var label in savedPreset.Labels)
             editor.Add(LabelRow.FromPreset(label));
         ForceLowercaseSwitch.IsChecked = savedPreset.ForceLowercase;
+        ForceHyphensSwitch.IsChecked = savedPreset.ForceHyphens;
         ResultText.Text = "";
         SetEditing(true);
     }
@@ -241,7 +242,7 @@ public partial class MainWindow : Window
         try
         {
             var next = new LabelPreset(editor.Select(row => row.ToPreset()).ToArray(),
-                ForceLowercaseSwitch.IsChecked == true);
+                ForceLowercaseSwitch.IsChecked == true, ForceHyphensSwitch.IsChecked == true);
             await presets.SaveAsync(next, lifetime.Token);
             savedPreset = next;
             presetLoaded = true;
@@ -271,7 +272,7 @@ public partial class MainWindow : Window
         ResultText.Text = $"Applying labels to {repository.FullName}…";
         try
         {
-            var result = await repositories.ApplyAsync(repository, savedPreset.EffectiveLabels(), token, lifetime.Token);
+            var result = await repositories.ApplyAsync(repository, savedPreset, token, lifetime.Token);
             var changes = $"Added {result.Created}, updated {result.Updated}, deleted {result.Deleted}.";
             ResultText.Text = result.Failure is null
                 ? $"{repository.FullName}: {changes}"

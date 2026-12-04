@@ -42,7 +42,7 @@ internal sealed class PresetStore
 
     public async Task SaveAsync(LabelPreset preset, CancellationToken cancellationToken)
     {
-        Validate(preset.Labels);
+        Validate(preset.Labels, compareSeparators: true);
         var directory = Path.GetDirectoryName(path)!;
         Directory.CreateDirectory(directory);
         var temporaryPath = Path.Combine(directory, $"{Guid.NewGuid():N}.tmp");
@@ -58,15 +58,19 @@ internal sealed class PresetStore
         }
     }
 
-    private static void Validate(IEnumerable<LabelPresetEntry> labels)
+    private static void Validate(IEnumerable<LabelPresetEntry> labels, bool compareSeparators = false)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var label in labels)
         {
             if (label is null || string.IsNullOrWhiteSpace(label.Name) || label.Name.Length > 50)
                 throw new InvalidDataException("Each label name must have between 1 and 50 characters.");
-            if (!names.Add(label.Name))
-                throw new InvalidDataException($"The name “{label.Name}” appears more than once.");
+            IEnumerable<string> keys = compareSeparators ? LabelName.MatchKeys(label.Name) : [label.Name];
+            foreach (var key in keys)
+            {
+                if (!names.Add(key))
+                    throw new InvalidDataException($"The name “{label.Name}” matches another label in the preset.");
+            }
             if (label.Color is not { Length: 6 } || !label.Color.All(Uri.IsHexDigit))
                 throw new InvalidDataException($"The color for “{label.Name}” must be six hex digits.");
             if (label.Description?.Length > 100)

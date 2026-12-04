@@ -1,8 +1,10 @@
 namespace LabelBootstrap.Models;
 
-internal sealed record LabelPreset(LabelPresetEntry[] Labels, bool ForceLowercase = true)
+internal sealed record LabelPreset(LabelPresetEntry[] Labels, bool ForceLowercase = true, bool ForceHyphens = true)
 {
-    public LabelPresetEntry[] EffectiveLabels() => ForceLowercase
-        ? Labels.Select(label => label with { Name = label.Name.ToLowerInvariant() }).ToArray()
-        : Labels;
+    public LabelPresetEntry[] EffectiveLabels() => Labels.Select(label =>
+    {
+        var name = ForceHyphens ? LabelName.Hyphenate(label.Name) : label.Name;
+        return label with { Name = ForceLowercase ? name.ToLowerInvariant() : name };
+    }).ToArray();
 }
