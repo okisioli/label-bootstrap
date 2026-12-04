@@ -1,0 +1,108 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:models="using:LabelBootstrap.Models"
+        xmlns:vm="using:LabelBootstrap.ViewModels"
+        x:Class="LabelBootstrap.Views.MainWindow"
+        Title="Label Bootstrap" Width="870" Height="610" MinWidth="650" MinHeight="460">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="26" RowSpacing="16">
+    <StackPanel Spacing="8">
+      <Grid ColumnDefinitions="Auto,*,1.25*" ColumnSpacing="10">
+        <Button x:Name="ConnectButton" Content="Sign in to GitHub" Click="ConnectClicked"
+                VerticalAlignment="Stretch" />
+        <TextBox x:Name="RepositorySearch" Grid.Column="1" PlaceholderText="Search repositories"
+                 AutomationProperties.Name="Search repositories" TextChanged="SearchChanged" />
+        <ComboBox x:Name="RepositoryPicker" Grid.Column="2" PlaceholderText="Select repository"
+                  AutomationProperties.Name="Repository" SelectionChanged="RepositoryChanged"
+                  HorizontalAlignment="Stretch">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="models:GitHubRepository" x:CompileBindings="True">
+              <TextBlock Text="{Binding FullName}" TextTrimming="CharacterEllipsis" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+      </Grid>
+      <TextBlock x:Name="ConnectionText" TextWrapping="Wrap" />
+      <TextBlock x:Name="ConnectionError" Foreground="#D94B57" TextWrapping="Wrap" IsVisible="False" />
+      <StackPanel x:Name="SignInPanel" Orientation="Horizontal" Spacing="8" IsVisible="False">
+        <TextBlock Text="One-time code" VerticalAlignment="Center" />
+        <TextBox x:Name="DeviceCodeText" IsReadOnly="True" AutomationProperties.Name="One-time code"
+                 FontFamily="monospace" MinWidth="108" VerticalContentAlignment="Center" />
+        <Button Content="Open GitHub" Click="OpenGitHubClicked" />
+        <Button Content="Cancel sign-in" Click="CancelSignInClicked" />
+      </StackPanel>
+    </StackPanel>
+
+    <Border Grid.Row="1" BorderThickness="1" CornerRadius="8" Padding="16"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+      <Grid RowDefinitions="Auto,*" RowSpacing="12">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <TextBlock Text="Label preset" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <StackPanel x:Name="FormatOptions" Grid.Column="1" Orientation="Horizontal" Spacing="12" IsVisible="False">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="Force lowercase" VerticalAlignment="Center" />
+              <ToggleSwitch x:Name="ForceLowercaseSwitch" AutomationProperties.Name="Force lowercase"
+                            OnContent="" OffContent="" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="Force hyphens" VerticalAlignment="Center" />
+              <ToggleSwitch x:Name="ForceHyphensSwitch" AutomationProperties.Name="Force hyphens"
+                            OnContent="" OffContent="" />
+            </StackPanel>
+          </StackPanel>
+        </Grid>
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+          <ItemsControl x:Name="PresetList">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:LabelRow" x:CompileBindings="True">
+                <Grid ColumnDefinitions="24,76,1*,1.3*" ColumnSpacing="10" Margin="0,0,0,8" MinHeight="33">
+                  <Border Background="{Binding Swatch}" CornerRadius="4" Width="22" Height="22"
+                          HorizontalAlignment="Left" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="{Binding Hex}" FontFamily="monospace" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{Binding Name}" FontWeight="SemiBold"
+                             VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Grid.Column="3" Text="{Binding Description}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+
+        <ScrollViewer x:Name="EditorScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled"
+                      IsVisible="False">
+          <StackPanel Spacing="8">
+            <ItemsControl x:Name="EditorList">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:LabelRow" x:CompileBindings="True">
+                  <Grid ColumnDefinitions="Auto,1*,1.3*,Auto" ColumnSpacing="8" Margin="0,0,0,8">
+                    <ColorPicker Color="{Binding Color, Mode=TwoWay}" IsAlphaEnabled="False"
+                                 IsAlphaVisible="False" IsHexInputVisible="True" MinWidth="56"
+                                 AutomationProperties.Name="Label color" />
+                    <TextBox Grid.Column="1" Text="{Binding Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             MaxLength="50" PlaceholderText="Label name" AutomationProperties.Name="Label name" />
+                    <TextBox Grid.Column="2" Text="{Binding Description, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             MaxLength="100" PlaceholderText="Optional description" AutomationProperties.Name="Label description" />
+                    <Button Grid.Column="3" Content="Remove" Click="RemoveLabelClicked" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Button Content="Add label" Click="AddLabelClicked" />
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </Border>
+
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <TextBlock x:Name="ResultText" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+      <StackPanel x:Name="MainActions" Grid.Column="1" Orientation="Horizontal" Spacing="8">
+        <Button x:Name="EditButton" Content="Edit Labels" Click="EditClicked" />
+        <Button x:Name="ApplyButton" Content="Apply Labels" Click="ApplyClicked" Classes="accent"
+                IsEnabled="False" />
+      </StackPanel>
+      <StackPanel x:Name="EditorActions" Grid.Column="1" Orientation="Horizontal" Spacing="8" IsVisible="False">
+        <Button Content="Cancel" Click="CancelEditClicked" />
+        <Button x:Name="SaveButton" Content="Save Labels" Click="SaveLabelsClicked" Classes="accent" />
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>

@@ -1,0 +1,335 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Text.Json;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using LabelBootstrap.Models;
+using LabelBootstrap.Services;
+using LabelBootstrap.ViewModels;
+using Okisioli.Teacups.Auth.GitHub;
+
+namespace LabelBootstrap.Views;
+
+public partial class MainWindow : Window
+{
+    private readonly GitHubCliAuthentication authentication;
+    private readonly GitHubRepositoryService repositories;
+    private readonly PresetStore presets;
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly ObservableCollection<LabelRow> editor = [];
+
+    private GitHubRepository[] repositoryChoices = [];
+    private LabelPreset savedPreset = new([]);
+    private CancellationTokenSource? signInCancellation;
+    private string? githubToken;
+    private string? loadedAccount;
+    private bool ready;
+    private bool presetLoaded;
+    private bool editing;
+    private bool busy;
+
+    public MainWindow() : this(new GitHubCliAuthentication(), new GitHubRepositoryService(), new PresetStore()) { }
+
+    internal MainWindow(GitHubCliAuthentication authentication, GitHubRepositoryService repositories, PresetStore presets)
+    {
+        this.authentication = authentication;
+        this.repositories = repositories;
+        this.presets = presets;
+        InitializeComponent();
+        EditorList.ItemsSource = editor;
+        Opened += OnOpened;
+        Closed += (_, _) => lifetime.Cancel();
+        UpdateControls();
+    }
+
+    private async void OnOpened(object? sender, EventArgs e)
+    {
+        Opened -= OnOpened;
+        SetBusy(true);
+        try
+        {
+            savedPreset = await presets.LoadAsync(lifetime.Token);
+            presetLoaded = true;
+            ShowPreset();
+        }
+        catch (Exception error) when (error is JsonException or InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            ResultText.Text = $"Could not load the saved preset. {error.Message}";
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+        {
+            return;
+        }
+        finally
+        {
+            ready = true;
+            SetBusy(false);
+        }
+
+        if (!lifetime.IsCancellationRequested)
+            await ConnectAsync(allowBrowserSignIn: false);
+    }
+
+    private async void ConnectClicked(object? sender, RoutedEventArgs e) =>
+        await ConnectAsync(allowBrowserSignIn: true);
+
+    private async Task ConnectAsync(bool allowBrowserSignIn)
+    {
+        SetBusy(true);
+        SignInPanel.IsVisible = false;
+        ConnectionError.IsVisible = false;
+        ConnectionText.Text = "Checking GitHub CLI…";
+        using var connection = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        connection.CancelAfter(TimeSpan.FromMinutes(15));
+        try
+        {
+            var account = await authentication.GetLoginAsync(connection.Token);
+            if (account is null && allowBrowserSignIn)
+            {
+                signInCancellation = connection;
+                ConnectionText.Text = "Starting GitHub sign-in…";
+                var code = new Progress<string>(value => ShowDeviceCode(value, connection));
+                await authentication.SignInAsync(code, connection.Token);
+                account = await authentication.GetLoginAsync(connection.Token);
+            }
+
+            if (account is null)
+            {
+                ClearConnection();
+                ConnectionText.Text = "Sign in to find repositories.";
+                return;
+            }
+
+            ConnectionText.Text = $"Signed in as @{account}. Loading repositories…";
+            var token = await authentication.GetAccessTokenAsync(connection.Token);
+            var choices = await repositories.ListWritableRepositoriesAsync(token, connection.Token);
+            var selection = loadedAccount == account ? RepositoryPicker.SelectedItem as GitHubRepository : null;
+            loadedAccount = account;
+            githubToken = token;
+            repositoryChoices = choices;
+            UpdateRepositoryChoices(selection);
+            ConnectionText.Text = choices.Length == 0
+                ? $"Signed in as @{account}. No repositories with write access were found."
+                : $"Signed in as @{account}.";
+        }
+        catch (GitHubCliException error)
+        {
+            ClearConnection();
+            ConnectionText.Text = "";
+            ReportConnectionError(error.IsMissing
+                ? "GitHub CLI (gh) was not found. Install it and try signing in again."
+                : error.Message);
+        }
+        catch (HttpRequestException error)
+        {
+            ClearConnection();
+            ConnectionText.Text = "";
+            ReportConnectionError(GitHubRepositoryService.DescribeFailure(error));
+        }
+        catch (JsonException)
+        {
+            ClearConnection();
+            ConnectionText.Text = "";
+            ReportConnectionError("GitHub returned an unreadable repository list.");
+        }
+        catch (OperationCanceledException) when (!lifetime.IsCancellationRequested)
+        {
+            ConnectionText.Text = loadedAccount is { } account ? $"Signed in as @{account}." : "Sign-in stopped.";
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            signInCancellation = null;
+            SignInPanel.IsVisible = false;
+            DeviceCodeText.Text = "";
+            SetBusy(false);
+        }
+    }
+
+    private void ShowDeviceCode(string code, CancellationTokenSource connection)
+    {
+        if (signInCancellation != connection || connection.IsCancellationRequested)
+            return;
+
+        ConnectionText.Text = "Enter this one-time code on GitHub in your browser.";
+        DeviceCodeText.Text = code;
+        SignInPanel.IsVisible = true;
+        OpenGitHub();
+    }
+
+    private void OpenGitHubClicked(object? sender, RoutedEventArgs e) => OpenGitHub();
+
+    private void OpenGitHub()
+    {
+        try
+        {
+            using var browser = Process.Start(new ProcessStartInfo(GitHubCliAuthentication.DeviceVerificationUrl.AbsoluteUri)
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException)
+        {
+            ReportConnectionError("Open github.com/login/device in your browser and enter the code shown above.");
+        }
+    }
+
+    private void CancelSignInClicked(object? sender, RoutedEventArgs e) => signInCancellation?.Cancel();
+
+    private void SearchChanged(object? sender, TextChangedEventArgs e)
+    {
+        if (ready)
+            UpdateRepositoryChoices(RepositoryPicker.SelectedItem as GitHubRepository);
+    }
+
+    private void UpdateRepositoryChoices(GitHubRepository? selected)
+    {
+        var search = RepositorySearch.Text?.Trim() ?? "";
+        var matches = repositoryChoices.Where(repository =>
+            repository.FullName.Contains(search, StringComparison.OrdinalIgnoreCase)).ToArray();
+        RepositoryPicker.ItemsSource = matches;
+        RepositoryPicker.SelectedItem = matches.FirstOrDefault(repository => repository.FullName == selected?.FullName);
+        UpdateControls();
+    }
+
+    private void RepositoryChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (ready)
+            UpdateControls();
+    }
+
+    private void ClearConnection()
+    {
+        loadedAccount = null;
+        githubToken = null;
+        repositoryChoices = [];
+        UpdateRepositoryChoices(null);
+    }
+
+    private void ReportConnectionError(string message)
+    {
+        ConnectionError.Text = message;
+        ConnectionError.IsVisible = true;
+    }
+
+    private void EditClicked(object? sender, RoutedEventArgs e)
+    {
+        editor.Clear();
+        foreach (var label in savedPreset.Labels)
+            editor.Add(LabelRow.FromPreset(label));
+        ForceLowercaseSwitch.IsChecked = savedPreset.ForceLowercase;
+        ForceHyphensSwitch.IsChecked = savedPreset.ForceHyphens;
+        ResultText.Text = "";
+        SetEditing(true);
+    }
+
+    private void CancelEditClicked(object? sender, RoutedEventArgs e) => SetEditing(false);
+
+    private void AddLabelClicked(object? sender, RoutedEventArgs e) => editor.Add(new LabelRow());
+
+    private void RemoveLabelClicked(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: LabelRow label })
+            editor.Remove(label);
+    }
+
+    private async void SaveLabelsClicked(object? sender, RoutedEventArgs e)
+    {
+        SetBusy(true);
+        try
+        {
+            var next = new LabelPreset(editor.Select(row => row.ToPreset()).ToArray(),
+                ForceLowercaseSwitch.IsChecked == true, ForceHyphensSwitch.IsChecked == true);
+            await presets.SaveAsync(next, lifetime.Token);
+            savedPreset = next;
+            presetLoaded = true;
+            ShowPreset();
+            SetEditing(false);
+            ResultText.Text = "Label preset saved.";
+        }
+        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            ResultText.Text = $"Could not save the preset. {error.Message}";
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async void ApplyClicked(object? sender, RoutedEventArgs e)
+    {
+        if (githubToken is not { } token || RepositoryPicker.SelectedItem is not GitHubRepository repository)
+            return;
+
+        SetBusy(true);
+        ResultText.Text = $"Applying labels to {repository.FullName}…";
+        try
+        {
+            var result = await repositories.ApplyAsync(repository, savedPreset, token, lifetime.Token);
+            var changes = $"Added {result.Created}, updated {result.Updated}, deleted {result.Deleted}.";
+            ResultText.Text = result.Failure is null
+                ? $"{repository.FullName}: {changes}"
+                : $"{repository.FullName}: {changes} {result.Failure} You can retry Apply Labels.";
+        }
+        catch (HttpRequestException error)
+        {
+            ResultText.Text = GitHubRepositoryService.DescribeFailure(error);
+        }
+        catch (JsonException)
+        {
+            ResultText.Text = "GitHub returned an unreadable label list.";
+        }
+        catch (OperationCanceledException) when (!lifetime.IsCancellationRequested)
+        {
+            ResultText.Text = "GitHub took too long to respond. You can retry Apply Labels.";
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private void ShowPreset() => PresetList.ItemsSource = savedPreset.EffectiveLabels().Select(LabelRow.FromPreset).ToArray();
+
+    private void SetEditing(bool value)
+    {
+        editing = value;
+        PresetList.IsVisible = !value;
+        EditorScroll.IsVisible = value;
+        FormatOptions.IsVisible = value;
+        MainActions.IsVisible = !value;
+        EditorActions.IsVisible = value;
+        UpdateControls();
+    }
+
+    private void SetBusy(bool value)
+    {
+        busy = value;
+        UpdateControls();
+    }
+
+    private void UpdateControls()
+    {
+        ConnectButton.Content = loadedAccount is null ? "Sign in to GitHub" : "Refresh GitHub";
+        ConnectButton.IsEnabled = ready && !busy && !editing;
+        RepositorySearch.IsEnabled = ready && !busy && !editing && githubToken is not null;
+        RepositoryPicker.IsEnabled = RepositorySearch.IsEnabled;
+        EditButton.IsEnabled = ready && !busy;
+        SaveButton.IsEnabled = !busy;
+        EditorScroll.IsEnabled = !busy;
+        FormatOptions.IsEnabled = !busy;
+        EditorActions.IsEnabled = !busy;
+        ApplyButton.IsEnabled = ready && !busy && presetLoaded && githubToken is not null
+            && RepositoryPicker.SelectedItem is GitHubRepository;
+    }
+}
