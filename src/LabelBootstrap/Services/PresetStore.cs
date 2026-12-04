@@ -13,36 +13,43 @@ internal sealed class PresetStore
     private readonly string path = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LabelBootstrap", "labels.json");
 
-    public async Task<LabelPresetEntry[]> LoadAsync(CancellationToken cancellationToken)
+    public async Task<LabelPreset> LoadAsync(CancellationToken cancellationToken)
     {
         try
         {
             await using var stream = File.OpenRead(path);
-            var labels = await JsonSerializer.DeserializeAsync<LabelPresetEntry[]>(stream, JsonOptions, cancellationToken)
-                ?? throw new JsonException("The saved preset is empty.");
-            Validate(labels);
-            return labels;
+            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            var root = document.RootElement;
+            // Earlier versions stored a bare array of labels.
+            var preset = root.ValueKind == JsonValueKind.Array
+                ? new LabelPreset(root.Deserialize<LabelPresetEntry[]>(JsonOptions)!)
+                : root.Deserialize<LabelPreset>(JsonOptions);
+            if (preset?.Labels is null)
+                throw new JsonException("The saved preset has no label list.");
+
+            Validate(preset.Labels);
+            return preset;
         }
         catch (FileNotFoundException)
         {
-            return DefaultLabels();
+            return new LabelPreset(DefaultLabels());
         }
         catch (DirectoryNotFoundException)
         {
-            return DefaultLabels();
+            return new LabelPreset(DefaultLabels());
         }
     }
 
-    public async Task SaveAsync(LabelPresetEntry[] labels, CancellationToken cancellationToken)
+    public async Task SaveAsync(LabelPreset preset, CancellationToken cancellationToken)
     {
-        Validate(labels);
+        Validate(preset.Labels);
         var directory = Path.GetDirectoryName(path)!;
         Directory.CreateDirectory(directory);
         var temporaryPath = Path.Combine(directory, $"{Guid.NewGuid():N}.tmp");
         try
         {
             await using (var stream = File.Create(temporaryPath))
-                await JsonSerializer.SerializeAsync(stream, labels, JsonOptions, cancellationToken);
+                await JsonSerializer.SerializeAsync(stream, preset, JsonOptions, cancellationToken);
             File.Move(temporaryPath, path, overwrite: true);
         }
         finally

@@ -35,7 +35,16 @@
     <Border Grid.Row="1" BorderThickness="1" CornerRadius="8" Padding="16"
             BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
       <Grid RowDefinitions="Auto,*" RowSpacing="12">
-        <TextBlock Text="Label preset" FontSize="20" FontWeight="SemiBold" />
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <TextBlock Text="Label preset" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <StackPanel x:Name="FormatOptions" Grid.Column="1" Orientation="Horizontal" Spacing="12" IsVisible="False">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="Force lowercase" VerticalAlignment="Center" />
+              <ToggleSwitch x:Name="ForceLowercaseSwitch" AutomationProperties.Name="Force lowercase"
+                            OnContent="" OffContent="" />
+            </StackPanel>
+          </StackPanel>
+        </Grid>
         <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
           <ItemsControl x:Name="PresetList">
             <ItemsControl.ItemTemplate>
