@@ -6,22 +6,25 @@
         Title="Label Bootstrap" Width="870" Height="610" MinWidth="650" MinHeight="460">
   <Grid RowDefinitions="Auto,*,Auto" Margin="26" RowSpacing="16">
     <StackPanel Spacing="8">
-      <Grid ColumnDefinitions="Auto,Auto,*,1.25*" ColumnSpacing="10">
+      <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10">
         <Button x:Name="ConnectButton" Content="Sign in to GitHub" Click="ConnectClicked"
                 VerticalAlignment="Stretch" />
         <Button x:Name="SignOutButton" Grid.Column="1" Content="Sign out" Click="SignOutClicked"
                 VerticalAlignment="Stretch" IsVisible="False" />
-        <TextBox x:Name="RepositorySearch" Grid.Column="2" PlaceholderText="Search repositories"
-                 AutomationProperties.Name="Search repositories" TextChanged="SearchChanged" />
-        <ComboBox x:Name="RepositoryPicker" Grid.Column="3" PlaceholderText="Select repository"
-                  AutomationProperties.Name="Repository" SelectionChanged="RepositoryChanged"
-                  HorizontalAlignment="Stretch">
-          <ComboBox.ItemTemplate>
+        <AutoCompleteBox x:Name="RepositoryPicker" Grid.Column="2" PlaceholderText="Search repositories"
+                         AutomationProperties.Name="Search repositories"
+                         FilterMode="ContainsOrdinal" MinimumPrefixLength="1" IsTextCompletionEnabled="False"
+                         ValueMemberBinding="{ReflectionBinding FullName}"
+                         TextChanged="RepositoryChanged" SelectionChanged="RepositoryChanged">
+          <AutoCompleteBox.ItemTemplate>
             <DataTemplate x:DataType="models:GitHubRepository" x:CompileBindings="True">
               <TextBlock Text="{Binding FullName}" TextTrimming="CharacterEllipsis" />
             </DataTemplate>
-          </ComboBox.ItemTemplate>
-        </ComboBox>
+          </AutoCompleteBox.ItemTemplate>
+        </AutoCompleteBox>
+        <Button x:Name="ClearRepositoryButton" Grid.Column="3" Content="×"
+                AutomationProperties.Name="Clear repository search and selection"
+                VerticalAlignment="Stretch" Click="ClearRepositoryClicked" />
       </Grid>
       <TextBlock x:Name="ConnectionText" TextWrapping="Wrap" />
       <TextBlock x:Name="ConnectionError" Foreground="#D94B57" TextWrapping="Wrap" IsVisible="False" />
