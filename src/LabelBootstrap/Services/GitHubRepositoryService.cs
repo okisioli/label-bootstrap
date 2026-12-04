@@ -50,12 +50,18 @@ internal sealed class GitHubRepositoryService(HttpClient http)
                     continue;
                 }
 
-                if (current.Name == label.Name && current.Color.Equals(label.Color, StringComparison.OrdinalIgnoreCase)
-                    && (current.Description ?? "") == (label.Description ?? ""))
+                var changes = new Dictionary<string, string>();
+                if (current.Name != label.Name)
+                    changes.Add("new_name", label.Name);
+                if (!current.Color.Equals(label.Color, StringComparison.OrdinalIgnoreCase))
+                    changes.Add("color", label.Color);
+                if ((current.Description ?? "") != (label.Description ?? ""))
+                    changes.Add("description", label.Description ?? "");
+
+                if (changes.Count == 0)
                     continue;
 
-                await ChangeAsync(HttpMethod.Patch, LabelEndpoint(root, current.Name), token,
-                    new { new_name = label.Name, label.Color, Description = label.Description ?? "" }, cancellationToken);
+                await ChangeAsync(HttpMethod.Patch, LabelEndpoint(root, current.Name), token, changes, cancellationToken);
                 updated++;
             }
 
