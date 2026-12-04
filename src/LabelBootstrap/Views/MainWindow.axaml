@@ -43,6 +43,11 @@
               <ToggleSwitch x:Name="ForceLowercaseSwitch" AutomationProperties.Name="Force lowercase"
                             OnContent="" OffContent="" />
             </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="Force hyphens" VerticalAlignment="Center" />
+              <ToggleSwitch x:Name="ForceHyphensSwitch" AutomationProperties.Name="Force hyphens"
+                            OnContent="" OffContent="" />
+            </StackPanel>
           </StackPanel>
         </Grid>
         <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
