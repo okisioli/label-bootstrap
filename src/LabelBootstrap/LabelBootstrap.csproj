@@ -10,5 +10,6 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.0" />
     <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.1.0" />
     <PackageReference Include="Okisioli.Teacups.Auth.GitHub" Version="0.1.0" />
+    <PackageReference Include="Okisioli.Teacups.UI.Behaviors.Avalonia" Version="0.12.0" />
   </ItemGroup>
 </Project>
