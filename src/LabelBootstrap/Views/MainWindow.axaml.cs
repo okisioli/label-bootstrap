@@ -2,12 +2,15 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
+using System.Windows.Input;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Xaml.Interactivity;
 using LabelBootstrap.Models;
 using LabelBootstrap.Services;
 using LabelBootstrap.ViewModels;
 using Okisioli.Teacups.Auth.GitHub;
+using Okisioli.Teacups.UI.Behaviors.Avalonia;
 
 namespace LabelBootstrap.Views;
 
@@ -37,6 +40,10 @@ public partial class MainWindow : Window
         this.repositories = repositories;
         this.presets = presets;
         InitializeComponent();
+        Interaction.GetBehaviors(PresetList).Add(new ListBoxDoubleClickBehavior
+        {
+            Command = new EditLabelsCommand(this)
+        });
         EditorList.ItemsSource = editor;
         Opened += OnOpened;
         Closed += (_, _) => lifetime.Cancel();
@@ -49,7 +56,7 @@ public partial class MainWindow : Window
         SetBusy(true);
         try
         {
-            savedPreset = await presets.LoadAsync(lifetime.Token);
+            savedPreset = (await presets.LoadAsync(lifetime.Token)) with { ForceLowercase = true, ForceHyphens = true };
             presetLoaded = true;
             ShowPreset();
         }
@@ -215,18 +222,27 @@ public partial class MainWindow : Window
         ConnectionError.IsVisible = true;
     }
 
-    private void EditClicked(object? sender, RoutedEventArgs e)
+    private void EditClicked(object? sender, RoutedEventArgs e) => BeginEdit();
+
+    private bool CanEdit => ready && !busy && !editing;
+
+    private void BeginEdit()
     {
+        if (!CanEdit)
+            return;
+
         editor.Clear();
         foreach (var label in savedPreset.Labels)
             editor.Add(LabelRow.FromPreset(label));
-        ForceLowercaseSwitch.IsChecked = savedPreset.ForceLowercase;
-        ForceHyphensSwitch.IsChecked = savedPreset.ForceHyphens;
         ResultText.Text = "";
         SetEditing(true);
     }
 
-    private void CancelEditClicked(object? sender, RoutedEventArgs e) => SetEditing(false);
+    private void CancelEditClicked(object? sender, RoutedEventArgs e)
+    {
+        if (editing && !busy)
+            SetEditing(false);
+    }
 
     private void AddLabelClicked(object? sender, RoutedEventArgs e) => editor.Add(new LabelRow());
 
@@ -236,13 +252,19 @@ public partial class MainWindow : Window
             editor.Remove(label);
     }
 
-    private async void SaveLabelsClicked(object? sender, RoutedEventArgs e)
+    private async void SaveLabelsClicked(object? sender, RoutedEventArgs e) => await SaveLabelsAsync();
+
+    private async void EditorTextSubmitted(object? sender, TextSubmittedEventArgs e) => await SaveLabelsAsync();
+
+    private async Task SaveLabelsAsync()
     {
+        if (!editing || busy)
+            return;
+
         SetBusy(true);
         try
         {
-            var next = new LabelPreset(editor.Select(row => row.ToPreset()).ToArray(),
-                ForceLowercaseSwitch.IsChecked == true, ForceHyphensSwitch.IsChecked == true);
+            var next = new LabelPreset(editor.Select(row => row.ToPreset()).ToArray());
             await presets.SaveAsync(next, lifetime.Token);
             savedPreset = next;
             presetLoaded = true;
@@ -324,12 +346,25 @@ public partial class MainWindow : Window
         ConnectButton.IsEnabled = ready && !busy && !editing;
         RepositorySearch.IsEnabled = ready && !busy && !editing && githubToken is not null;
         RepositoryPicker.IsEnabled = RepositorySearch.IsEnabled;
-        EditButton.IsEnabled = ready && !busy;
+        EditButton.IsEnabled = CanEdit;
         SaveButton.IsEnabled = !busy;
         EditorScroll.IsEnabled = !busy;
         FormatOptions.IsEnabled = !busy;
         EditorActions.IsEnabled = !busy;
         ApplyButton.IsEnabled = ready && !busy && presetLoaded && githubToken is not null
             && RepositoryPicker.SelectedItem is GitHubRepository;
+    }
+
+    private sealed class EditLabelsCommand(MainWindow window) : ICommand
+    {
+        public event EventHandler? CanExecuteChanged
+        {
+            add { }
+            remove { }
+        }
+
+        public bool CanExecute(object? parameter) => window.CanEdit;
+
+        public void Execute(object? parameter) => window.BeginEdit();
     }
 }
