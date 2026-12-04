@@ -20,7 +20,6 @@ public partial class MainWindow : Window
     private readonly CancellationTokenSource lifetime = new();
     private readonly ObservableCollection<LabelRow> editor = [];
 
-    private GitHubRepository[] repositoryChoices = [];
     private LabelPreset savedPreset = new([]);
     private CancellationTokenSource? signInCancellation;
     private string? githubToken;
@@ -113,11 +112,14 @@ public partial class MainWindow : Window
             if (allowBrowserSignIn)
                 connectionPreference.ResumeSignIn();
 
-            var selection = loadedAccount == account ? RepositoryPicker.SelectedItem as GitHubRepository : null;
+            var sameAccount = loadedAccount == account;
+            var selection = sameAccount ? SelectedRepository : null;
+            var search = sameAccount ? RepositoryPicker.Text : "";
             loadedAccount = account;
             githubToken = token;
-            repositoryChoices = choices;
-            UpdateRepositoryChoices(selection);
+            RepositoryPicker.ItemsSource = choices;
+            RepositoryPicker.SelectedItem = choices.FirstOrDefault(repository => repository.FullName == selection?.FullName);
+            RepositoryPicker.Text = search;
             ConnectionText.Text = choices.Length == 0
                 ? $"Signed in as @{account}. No repositories with write access were found."
                 : $"Signed in as @{account}.";
@@ -213,23 +215,27 @@ public partial class MainWindow : Window
         }
     }
 
-    private void SearchChanged(object? sender, TextChangedEventArgs e)
-    {
-        if (ready)
-            UpdateRepositoryChoices(RepositoryPicker.SelectedItem as GitHubRepository);
-    }
+    private GitHubRepository? SelectedRepository =>
+        RepositoryPicker.SelectedItem is GitHubRepository repository
+        && string.Equals(RepositoryPicker.Text, repository.FullName, StringComparison.OrdinalIgnoreCase)
+            ? repository
+            : null;
 
-    private void UpdateRepositoryChoices(GitHubRepository? selected)
+    private void ClearRepositoryClicked(object? sender, RoutedEventArgs e)
     {
-        var search = RepositorySearch.Text?.Trim() ?? "";
-        var matches = repositoryChoices.Where(repository =>
-            repository.FullName.Contains(search, StringComparison.OrdinalIgnoreCase)).ToArray();
-        RepositoryPicker.ItemsSource = matches;
-        RepositoryPicker.SelectedItem = matches.FirstOrDefault(repository => repository.FullName == selected?.FullName);
+        ClearRepositorySelection();
+        RepositoryPicker.Focus();
         UpdateControls();
     }
 
-    private void RepositoryChanged(object? sender, SelectionChangedEventArgs e)
+    private void ClearRepositorySelection()
+    {
+        RepositoryPicker.IsDropDownOpen = false;
+        RepositoryPicker.SelectedItem = null;
+        RepositoryPicker.Text = "";
+    }
+
+    private void RepositoryChanged(object? sender, RoutedEventArgs e)
     {
         if (ready)
             UpdateControls();
@@ -239,9 +245,9 @@ public partial class MainWindow : Window
     {
         loadedAccount = null;
         githubToken = null;
-        repositoryChoices = [];
-        RepositorySearch.Text = "";
-        UpdateRepositoryChoices(null);
+        RepositoryPicker.ItemsSource = null;
+        ClearRepositorySelection();
+        UpdateControls();
     }
 
     private void ReportConnectionError(string message)
@@ -300,7 +306,7 @@ public partial class MainWindow : Window
 
     private async void ApplyClicked(object? sender, RoutedEventArgs e)
     {
-        if (githubToken is not { } token || RepositoryPicker.SelectedItem is not GitHubRepository repository)
+        if (githubToken is not { } token || SelectedRepository is not { } repository)
             return;
 
         SetBusy(true);
@@ -359,14 +365,15 @@ public partial class MainWindow : Window
         ConnectButton.IsEnabled = ready && !busy && !editing;
         SignOutButton.IsVisible = loadedAccount is not null;
         SignOutButton.IsEnabled = ConnectButton.IsEnabled;
-        RepositorySearch.IsEnabled = ready && !busy && !editing && githubToken is not null;
-        RepositoryPicker.IsEnabled = RepositorySearch.IsEnabled;
+        RepositoryPicker.IsEnabled = ready && !busy && !editing && githubToken is not null;
+        ClearRepositoryButton.IsEnabled = RepositoryPicker.IsEnabled
+            && (RepositoryPicker.SelectedItem is not null || !string.IsNullOrEmpty(RepositoryPicker.Text));
         EditButton.IsEnabled = ready && !busy;
         SaveButton.IsEnabled = !busy;
         EditorScroll.IsEnabled = !busy;
         FormatOptions.IsEnabled = !busy;
         EditorActions.IsEnabled = !busy;
         ApplyButton.IsEnabled = ready && !busy && presetLoaded && githubToken is not null
-            && RepositoryPicker.SelectedItem is GitHubRepository;
+            && SelectedRepository is not null;
     }
 }
