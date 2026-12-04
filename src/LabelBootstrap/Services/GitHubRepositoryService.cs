@@ -1,0 +1,144 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using LabelBootstrap.Models;
+
+namespace LabelBootstrap.Services;
+
+internal sealed class GitHubRepositoryService(HttpClient http)
+{
+    private static readonly HttpClient GitHubApi = new()
+    {
+        BaseAddress = new Uri("https://api.github.com/"),
+        Timeout = TimeSpan.FromSeconds(30)
+    };
+
+    public GitHubRepositoryService() : this(GitHubApi) { }
+
+    public async Task<GitHubRepository[]> ListWritableRepositoriesAsync(string token, CancellationToken cancellationToken)
+    {
+        var repositories = await LoadPagesAsync<GitHubRepository>(
+            "user/repos?affiliation=owner,collaborator,organization_member", token, cancellationToken);
+        return repositories.Where(repository => repository.CanWrite)
+            .OrderBy(repository => repository.FullName, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    public async Task<LabelApplyResult> ApplyAsync(GitHubRepository repository, LabelPresetEntry[] desired,
+        string token, CancellationToken cancellationToken)
+    {
+        if (!repository.CanWrite)
+            throw new InvalidOperationException("Select a repository you can write to.");
+
+        var root = "repos/" + string.Join("/", repository.FullName.Split('/').Select(Uri.EscapeDataString)) + "/labels";
+        var existing = await LoadPagesAsync<LabelPresetEntry>(root, token, cancellationToken);
+        var byName = existing.ToDictionary(label => label.Name, StringComparer.OrdinalIgnoreCase);
+        var desiredNames = desired.Select(label => label.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var created = 0;
+        var updated = 0;
+        var deleted = 0;
+
+        try
+        {
+            foreach (var label in desired)
+            {
+                if (!byName.TryGetValue(label.Name, out var current))
+                {
+                    await ChangeAsync(HttpMethod.Post, root, token,
+                        new { label.Name, label.Color, Description = label.Description ?? "" }, cancellationToken);
+                    created++;
+                    continue;
+                }
+
+                if (current.Name == label.Name && current.Color.Equals(label.Color, StringComparison.OrdinalIgnoreCase)
+                    && (current.Description ?? "") == (label.Description ?? ""))
+                    continue;
+
+                await ChangeAsync(HttpMethod.Patch, LabelEndpoint(root, current.Name), token,
+                    new { new_name = label.Name, label.Color, Description = label.Description ?? "" }, cancellationToken);
+                updated++;
+            }
+
+            // Keep existing labels if adding or updating the desired labels failed.
+            foreach (var label in existing.Where(label => !desiredNames.Contains(label.Name)))
+            {
+                await ChangeAsync(HttpMethod.Delete, LabelEndpoint(root, label.Name), token,
+                    null, cancellationToken);
+                deleted++;
+            }
+
+            return new LabelApplyResult(created, updated, deleted, null);
+        }
+        catch (HttpRequestException error)
+        {
+            return new LabelApplyResult(created, updated, deleted, DescribeFailure(error));
+        }
+        catch (InvalidDataException error)
+        {
+            return new LabelApplyResult(created, updated, deleted, error.Message);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new LabelApplyResult(created, updated, deleted, "GitHub took too long to respond.");
+        }
+    }
+
+    public static string DescribeFailure(HttpRequestException error) => error.StatusCode switch
+    {
+        HttpStatusCode.Unauthorized => "GitHub sign-in has expired. Sign in again.",
+        HttpStatusCode.Forbidden or HttpStatusCode.NotFound =>
+            "GitHub denied access or the repository is unavailable. Check your account and repository permissions.",
+        HttpStatusCode.UnprocessableEntity => "GitHub rejected a label. Check the names, colors, and descriptions.",
+        null => "Could not connect to GitHub.",
+        _ => $"GitHub returned HTTP {(int)error.StatusCode.Value}."
+    };
+
+    private static string LabelEndpoint(string root, string name)
+    {
+        // HTTP clients normalize dot segments before sending the request.
+        if (name is "." or "..")
+            throw new InvalidDataException($"The label “{name}” cannot be addressed as a GitHub API path.");
+
+        return $"{root}/{Uri.EscapeDataString(name)}";
+    }
+
+    private async Task<List<T>> LoadPagesAsync<T>(
+        string endpoint, string token, CancellationToken cancellationToken)
+    {
+        var items = new List<T>();
+        var separator = endpoint.Contains('?') ? '&' : '?';
+        for (var page = 1; ; page++)
+        {
+            using var request = CreateRequest(HttpMethod.Get, $"{endpoint}{separator}per_page=100&page={page}", token);
+            using var response = await http.SendAsync(request, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            var results = await response.Content.ReadFromJsonAsync<T[]>(cancellationToken)
+                ?? throw new HttpRequestException("GitHub returned no response data.");
+            items.AddRange(results);
+            if (results.Length < 100)
+                return items;
+        }
+    }
+
+    private async Task ChangeAsync(HttpMethod method, string endpoint, string token, object? data,
+        CancellationToken cancellationToken)
+    {
+        using var request = CreateRequest(method, endpoint, token);
+        if (data is not null)
+            request.Content = JsonContent.Create(data);
+        using var response = await http.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+    }
+
+    private static HttpRequestMessage CreateRequest(HttpMethod method, string endpoint, string token)
+    {
+        var request = new HttpRequestMessage(method, endpoint);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        request.Headers.UserAgent.ParseAdd("LabelBootstrap");
+        request.Headers.Accept.ParseAdd("application/vnd.github+json");
+        request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
+        return request;
+    }
+}
+
+internal sealed record LabelApplyResult(int Created, int Updated, int Deleted, string? Failure);
