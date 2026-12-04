@@ -19,10 +19,10 @@ public partial class MainWindow : Window
     private readonly GitHubCliAuthentication authentication;
     private readonly GitHubRepositoryService repositories;
     private readonly PresetStore presets;
+    private readonly GitHubConnectionPreference connectionPreference;
     private readonly CancellationTokenSource lifetime = new();
     private readonly ObservableCollection<LabelRow> editor = [];
 
-    private GitHubRepository[] repositoryChoices = [];
     private LabelPreset savedPreset = new([]);
     private CancellationTokenSource? signInCancellation;
     private string? githubToken;
@@ -32,13 +32,16 @@ public partial class MainWindow : Window
     private bool editing;
     private bool busy;
 
-    public MainWindow() : this(new GitHubCliAuthentication(), new GitHubRepositoryService(), new PresetStore()) { }
+    public MainWindow() : this(new GitHubCliAuthentication(), new GitHubRepositoryService(),
+        new PresetStore(), new GitHubConnectionPreference()) { }
 
-    internal MainWindow(GitHubCliAuthentication authentication, GitHubRepositoryService repositories, PresetStore presets)
+    internal MainWindow(GitHubCliAuthentication authentication, GitHubRepositoryService repositories,
+        PresetStore presets, GitHubConnectionPreference connectionPreference)
     {
         this.authentication = authentication;
         this.repositories = repositories;
         this.presets = presets;
+        this.connectionPreference = connectionPreference;
         InitializeComponent();
         Interaction.GetBehaviors(PresetList).Add(new ListBoxDoubleClickBehavior
         {
@@ -74,7 +77,9 @@ public partial class MainWindow : Window
             SetBusy(false);
         }
 
-        if (!lifetime.IsCancellationRequested)
+        if (connectionPreference.IsSignedOut)
+            ConnectionText.Text = "Signed out of Label Bootstrap.";
+        else if (!lifetime.IsCancellationRequested)
             await ConnectAsync(allowBrowserSignIn: false);
     }
 
@@ -111,11 +116,17 @@ public partial class MainWindow : Window
             ConnectionText.Text = $"Signed in as @{account}. Loading repositories…";
             var token = await authentication.GetAccessTokenAsync(connection.Token);
             var choices = await repositories.ListWritableRepositoriesAsync(token, connection.Token);
-            var selection = loadedAccount == account ? RepositoryPicker.SelectedItem as GitHubRepository : null;
+            if (allowBrowserSignIn)
+                connectionPreference.ResumeSignIn();
+
+            var sameAccount = loadedAccount == account;
+            var selection = sameAccount ? SelectedRepository : null;
+            var search = sameAccount ? RepositoryPicker.Text : "";
             loadedAccount = account;
             githubToken = token;
-            repositoryChoices = choices;
-            UpdateRepositoryChoices(selection);
+            RepositoryPicker.ItemsSource = choices;
+            RepositoryPicker.SelectedItem = choices.FirstOrDefault(repository => repository.FullName == selection?.FullName);
+            RepositoryPicker.Text = search;
             ConnectionText.Text = choices.Length == 0
                 ? $"Signed in as @{account}. No repositories with write access were found."
                 : $"Signed in as @{account}.";
@@ -139,6 +150,12 @@ public partial class MainWindow : Window
             ClearConnection();
             ConnectionText.Text = "";
             ReportConnectionError("GitHub returned an unreadable repository list.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ClearConnection();
+            ConnectionText.Text = "";
+            ReportConnectionError("Could not save your GitHub connection preference.");
         }
         catch (OperationCanceledException) when (!lifetime.IsCancellationRequested)
         {
@@ -186,23 +203,46 @@ public partial class MainWindow : Window
 
     private void CancelSignInClicked(object? sender, RoutedEventArgs e) => signInCancellation?.Cancel();
 
-    private void SearchChanged(object? sender, TextChangedEventArgs e)
+    private void SignOutClicked(object? sender, RoutedEventArgs e)
     {
-        if (ready)
-            UpdateRepositoryChoices(RepositoryPicker.SelectedItem as GitHubRepository);
+        if (loadedAccount is null || busy || editing)
+            return;
+
+        ClearConnection();
+        ConnectionText.Text = "Signed out of Label Bootstrap.";
+        ConnectionError.IsVisible = false;
+        ResultText.Text = "";
+        try
+        {
+            connectionPreference.RememberSignOut();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ReportConnectionError("Could not remember sign-out for the next launch.");
+        }
     }
 
-    private void UpdateRepositoryChoices(GitHubRepository? selected)
+    private GitHubRepository? SelectedRepository =>
+        RepositoryPicker.SelectedItem is GitHubRepository repository
+        && string.Equals(RepositoryPicker.Text, repository.FullName, StringComparison.OrdinalIgnoreCase)
+            ? repository
+            : null;
+
+    private void ClearRepositoryClicked(object? sender, RoutedEventArgs e)
     {
-        var search = RepositorySearch.Text?.Trim() ?? "";
-        var matches = repositoryChoices.Where(repository =>
-            repository.FullName.Contains(search, StringComparison.OrdinalIgnoreCase)).ToArray();
-        RepositoryPicker.ItemsSource = matches;
-        RepositoryPicker.SelectedItem = matches.FirstOrDefault(repository => repository.FullName == selected?.FullName);
+        ClearRepositorySelection();
+        RepositoryPicker.Focus();
         UpdateControls();
     }
 
-    private void RepositoryChanged(object? sender, SelectionChangedEventArgs e)
+    private void ClearRepositorySelection()
+    {
+        RepositoryPicker.IsDropDownOpen = false;
+        RepositoryPicker.SelectedItem = null;
+        RepositoryPicker.Text = "";
+    }
+
+    private void RepositoryChanged(object? sender, RoutedEventArgs e)
     {
         if (ready)
             UpdateControls();
@@ -212,8 +252,9 @@ public partial class MainWindow : Window
     {
         loadedAccount = null;
         githubToken = null;
-        repositoryChoices = [];
-        UpdateRepositoryChoices(null);
+        RepositoryPicker.ItemsSource = null;
+        ClearRepositorySelection();
+        UpdateControls();
     }
 
     private void ReportConnectionError(string message)
@@ -287,7 +328,7 @@ public partial class MainWindow : Window
 
     private async void ApplyClicked(object? sender, RoutedEventArgs e)
     {
-        if (githubToken is not { } token || RepositoryPicker.SelectedItem is not GitHubRepository repository)
+        if (githubToken is not { } token || SelectedRepository is not { } repository)
             return;
 
         SetBusy(true);
@@ -344,15 +385,18 @@ public partial class MainWindow : Window
     {
         ConnectButton.Content = loadedAccount is null ? "Sign in to GitHub" : "Refresh GitHub";
         ConnectButton.IsEnabled = ready && !busy && !editing;
-        RepositorySearch.IsEnabled = ready && !busy && !editing && githubToken is not null;
-        RepositoryPicker.IsEnabled = RepositorySearch.IsEnabled;
+        SignOutButton.IsVisible = loadedAccount is not null;
+        SignOutButton.IsEnabled = ConnectButton.IsEnabled;
+        RepositoryPicker.IsEnabled = ready && !busy && !editing && githubToken is not null;
+        ClearRepositoryButton.IsEnabled = RepositoryPicker.IsEnabled
+            && (RepositoryPicker.SelectedItem is not null || !string.IsNullOrEmpty(RepositoryPicker.Text));
         EditButton.IsEnabled = CanEdit;
         SaveButton.IsEnabled = !busy;
         EditorScroll.IsEnabled = !busy;
         FormatOptions.IsEnabled = !busy;
         EditorActions.IsEnabled = !busy;
         ApplyButton.IsEnabled = ready && !busy && presetLoaded && githubToken is not null
-            && RepositoryPicker.SelectedItem is GitHubRepository;
+            && SelectedRepository is not null;
     }
 
     private sealed class EditLabelsCommand(MainWindow window) : ICommand
