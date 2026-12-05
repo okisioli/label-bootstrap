@@ -95,6 +95,9 @@
               <Setter Property="RadiusX" Value="3" />
               <Setter Property="RadiusY" Value="3" />
             </Style>
+            <Style Selector="TextBox.label-editor">
+              <Setter Property="VerticalContentAlignment" Value="Center" />
+            </Style>
             <Style Selector="TextBox.label-editor:not(:disabled):not(:error) /template/ Border#PART_BorderElement">
               <Setter Property="BorderBrush"
                       Value="{ReflectionBinding SelectionBrush, RelativeSource={RelativeSource TemplatedParent}}" />
