@@ -36,6 +36,7 @@ public partial class MainWindow : Window
     private TextBox? cellEditor;
     private LabelRow? newLabel;
     private Flyout? colorFlyout;
+    private bool cancelColorEdit;
     private bool busy;
 
     public MainWindow() : this(new GitHubCliAuthentication(), new GitHubRepositoryService(),
@@ -437,6 +438,13 @@ public partial class MainWindow : Window
         if (sender is not Flyout { Content: ColorView view })
             return;
 
+        if (!cancelColorEdit && view.DataContext is LabelRow { PresetEntry: { } preset } label
+            && view.Color != label.Color)
+        {
+            var color = view.Color;
+            UpdateLabel(label, preset with { Color = $"{color.R:X2}{color.G:X2}{color.B:X2}" });
+        }
+
         view.RemoveHandler(KeyDownEvent, LabelColorKeyDown);
         view.DataContext = null;
         colorFlyout = null;
@@ -449,22 +457,18 @@ public partial class MainWindow : Window
             return;
 
         colorFlyout = flyout;
+        cancelColorEdit = false;
         view.AddHandler(KeyDownEvent, LabelColorKeyDown, RoutingStrategies.Bubble, handledEventsToo: true);
         view.Focus();
     }
 
     private void LabelColorKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Enter or Key.Escape)
-            || sender is not ColorView { DataContext: LabelRow { PresetEntry: { } preset } label } view)
+        if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Enter or Key.Escape))
             return;
 
         e.Handled = true;
-        if (e.Key == Key.Enter && view.Color != label.Color)
-        {
-            var color = view.Color;
-            UpdateLabel(label, preset with { Color = $"{color.R:X2}{color.G:X2}{color.B:X2}" });
-        }
+        cancelColorEdit = e.Key == Key.Escape;
         colorFlyout?.Hide();
     }
 
