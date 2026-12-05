@@ -33,6 +33,17 @@ public sealed class LabelRow : ObservableObject
     public string Description => Entry.Description ?? "";
     public Color Color => Color.Parse(Hex);
     public IBrush Swatch => new SolidColorBrush(Color);
+    public IBrush SelectionForeground
+    {
+        get
+        {
+            var color = Color;
+            var luminance = 0.2126 * Linearize(color.R) + 0.7152 * Linearize(color.G) + 0.0722 * Linearize(color.B);
+            // Black and white have equal WCAG contrast at this relative luminance.
+            return luminance >= 0.1791287847 ? Brushes.Black : Brushes.White;
+        }
+    }
+
     public string Hex => $"#{Entry.Color.ToUpperInvariant()}";
     public string? Operation => operation?.ToString();
     public IBrush OperationBrush => operation switch
@@ -43,6 +54,12 @@ public sealed class LabelRow : ObservableObject
         LabelOperation.Unchanged => UnchangedBrush,
         _ => Brushes.Transparent
     };
+
+    private static double Linearize(byte channel)
+    {
+        var value = channel / 255.0;
+        return value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
+    }
 
     internal void Update(LabelPresetEntry entry)
     {
