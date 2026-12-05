@@ -95,6 +95,10 @@
               <Setter Property="RadiusX" Value="3" />
               <Setter Property="RadiusY" Value="3" />
             </Style>
+            <Style Selector="TextBox.label-editor:not(:disabled):not(:error) /template/ Border#PART_BorderElement">
+              <Setter Property="BorderBrush"
+                      Value="{ReflectionBinding SelectionBrush, RelativeSource={RelativeSource TemplatedParent}}" />
+            </Style>
           </DataGrid.Styles>
           <DataGrid.Columns>
             <DataGridTemplateColumn Header="Color" Width="146" IsReadOnly="True">
@@ -127,7 +131,7 @@
               </DataGridTemplateColumn.CellTemplate>
               <DataGridTemplateColumn.CellEditingTemplate>
                 <DataTemplate x:DataType="vm:LabelRow" x:CompileBindings="True">
-                  <TextBox Text="{Binding Name, Mode=OneWay}" MaxLength="50"
+                  <TextBox Classes="label-editor" Text="{Binding Name, Mode=OneWay}" MaxLength="50"
                            SelectionBrush="{Binding Swatch}" SelectionForegroundBrush="{Binding SelectionForeground}"
                            PlaceholderText="Label name" AutomationProperties.Name="Label name" />
                 </DataTemplate>
@@ -143,7 +147,7 @@
               </DataGridTemplateColumn.CellTemplate>
               <DataGridTemplateColumn.CellEditingTemplate>
                 <DataTemplate x:DataType="vm:LabelRow" x:CompileBindings="True">
-                  <TextBox Text="{Binding Description, Mode=OneWay}" MaxLength="100"
+                  <TextBox Classes="label-editor" Text="{Binding Description, Mode=OneWay}" MaxLength="100"
                            SelectionBrush="{Binding Swatch}" SelectionForegroundBrush="{Binding SelectionForeground}"
                            PlaceholderText="Optional description" AutomationProperties.Name="Label description" />
                 </DataTemplate>
