@@ -1,9 +1,11 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:behaviors="using:Okisioli.Teacups.UI.Behaviors.Avalonia"
+        xmlns:i="using:Avalonia.Xaml.Interactivity"
         xmlns:models="using:LabelBootstrap.Models"
         xmlns:vm="using:LabelBootstrap.ViewModels"
         x:Class="LabelBootstrap.Views.MainWindow"
-        Title="Label Bootstrap" Width="870" Height="610" MinWidth="650" MinHeight="460">
+        Title="Label Bootstrap" Width="870" Height="610" MinWidth="690" MinHeight="460">
   <Grid RowDefinitions="Auto,*,Auto" Margin="26" RowSpacing="16">
     <StackPanel Spacing="8">
       <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10">
@@ -16,6 +18,9 @@
                          FilterMode="ContainsOrdinal" MinimumPrefixLength="1" IsTextCompletionEnabled="False"
                          ValueMemberBinding="{ReflectionBinding FullName}"
                          TextChanged="RepositoryChanged" SelectionChanged="RepositoryChanged">
+          <i:Interaction.Behaviors>
+            <behaviors:ClearTextOnEscapeBehavior SelectAllFirst="True" />
+          </i:Interaction.Behaviors>
           <AutoCompleteBox.ItemTemplate>
             <DataTemplate x:DataType="models:GitHubRepository" x:CompileBindings="True">
               <TextBlock Text="{Binding FullName}" TextTrimming="CharacterEllipsis" />
@@ -28,6 +33,8 @@
       </Grid>
       <TextBlock x:Name="ConnectionText" TextWrapping="Wrap" />
       <TextBlock x:Name="ConnectionError" Foreground="#D94B57" TextWrapping="Wrap" IsVisible="False" />
+      <TextBlock x:Name="PreviewStatus" TextWrapping="Wrap" IsVisible="False"
+                 AutomationProperties.LiveSetting="Polite" />
       <StackPanel x:Name="SignInPanel" Orientation="Horizontal" Spacing="8" IsVisible="False">
         <TextBlock Text="One-time code" VerticalAlignment="Center" />
         <TextBox x:Name="DeviceCodeText" IsReadOnly="True" AutomationProperties.Name="One-time code"
@@ -60,13 +67,53 @@
                   HeadersVisibility="Column" GridLinesVisibility="Horizontal" SelectionMode="Single"
                   CanUserReorderColumns="False" CanUserSortColumns="False"
                   AutomationProperties.Name="Label preset"
+                  SelectionChanged="LabelGridSelectionChanged"
                   BeginningEdit="LabelCellBeginningEdit" PreparingCellForEdit="LabelCellPreparingForEdit"
                   CellEditEnding="LabelCellEditEnding" CellEditEnded="LabelCellEditEnded">
+          <DataGrid.Resources>
+            <ResourceDictionary>
+              <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                  <SolidColorBrush x:Key="DataGridRowSelectedBackgroundBrush" Color="#BDBDBD" />
+                  <SolidColorBrush x:Key="DataGridRowSelectedHoveredBackgroundBrush" Color="#BDBDBD" />
+                  <SolidColorBrush x:Key="DataGridRowSelectedUnfocusedBackgroundBrush" Color="#D0D0D0" />
+                  <SolidColorBrush x:Key="DataGridRowSelectedHoveredUnfocusedBackgroundBrush" Color="#D0D0D0" />
+                  <SolidColorBrush x:Key="PresetGridCurrentCellBrush" Color="#626262" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                  <SolidColorBrush x:Key="DataGridRowSelectedBackgroundBrush" Color="#595959" />
+                  <SolidColorBrush x:Key="DataGridRowSelectedHoveredBackgroundBrush" Color="#595959" />
+                  <SolidColorBrush x:Key="DataGridRowSelectedUnfocusedBackgroundBrush" Color="#4B4B4B" />
+                  <SolidColorBrush x:Key="DataGridRowSelectedHoveredUnfocusedBackgroundBrush" Color="#4B4B4B" />
+                  <SolidColorBrush x:Key="PresetGridCurrentCellBrush" Color="#ACACAC" />
+                </ResourceDictionary>
+              </ResourceDictionary.ThemeDictionaries>
+            </ResourceDictionary>
+          </DataGrid.Resources>
+          <DataGrid.Styles>
+            <!-- Use Fluent's one-pixel current-cell rectangle in place of its double focus outline. -->
+            <Style Selector="DataGridCell:focus /template/ Grid#FocusVisual">
+              <Setter Property="IsVisible" Value="False" />
+            </Style>
+            <Style Selector="DataGridCell:focus /template/ Rectangle#CurrencyVisual">
+              <Setter Property="Stroke" Value="{DynamicResource PresetGridCurrentCellBrush}" />
+              <Setter Property="RadiusX" Value="3" />
+              <Setter Property="RadiusY" Value="3" />
+            </Style>
+            <Style Selector="TextBox.label-editor">
+              <Setter Property="VerticalContentAlignment" Value="Center" />
+            </Style>
+            <Style Selector="TextBox.label-editor:not(:disabled):not(:error) /template/ Border#PART_BorderElement">
+              <Setter Property="BorderBrush"
+                      Value="{ReflectionBinding SelectionBrush, RelativeSource={RelativeSource TemplatedParent}}" />
+            </Style>
+          </DataGrid.Styles>
           <DataGrid.Columns>
-            <DataGridTemplateColumn Header="Color" Width="146">
+            <DataGridTemplateColumn Header="Color" Width="146" IsReadOnly="True">
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate x:DataType="vm:LabelRow" x:CompileBindings="True">
-                  <Button Margin="8,4" Click="LabelColorClicked" AutomationProperties.Name="Label color">
+                  <Button Margin="8,4" Click="LabelColorClicked" AutomationProperties.Name="Label color"
+                          IsEnabled="{Binding CanEdit}">
                     <FlyoutBase.AttachedFlyout>
                       <Flyout Placement="BottomEdgeAlignedLeft" Opened="LabelColorOpened" Closed="LabelColorClosed">
                         <ColorView Width="290" Focusable="True" IsAlphaEnabled="False" IsAlphaVisible="False"
@@ -92,7 +139,8 @@
               </DataGridTemplateColumn.CellTemplate>
               <DataGridTemplateColumn.CellEditingTemplate>
                 <DataTemplate x:DataType="vm:LabelRow" x:CompileBindings="True">
-                  <TextBox Text="{Binding Name, Mode=OneWay}" MaxLength="50"
+                  <TextBox Classes="label-editor" Text="{Binding Name, Mode=OneWay}" MaxLength="50"
+                           SelectionBrush="{Binding Swatch}" SelectionForegroundBrush="{Binding SelectionForeground}"
                            PlaceholderText="Label name" AutomationProperties.Name="Label name" />
                 </DataTemplate>
               </DataGridTemplateColumn.CellEditingTemplate>
@@ -107,16 +155,26 @@
               </DataGridTemplateColumn.CellTemplate>
               <DataGridTemplateColumn.CellEditingTemplate>
                 <DataTemplate x:DataType="vm:LabelRow" x:CompileBindings="True">
-                  <TextBox Text="{Binding Description, Mode=OneWay}" MaxLength="100"
+                  <TextBox Classes="label-editor" Text="{Binding Description, Mode=OneWay}" MaxLength="100"
+                           SelectionBrush="{Binding Swatch}" SelectionForegroundBrush="{Binding SelectionForeground}"
                            PlaceholderText="Optional description" AutomationProperties.Name="Label description" />
                 </DataTemplate>
               </DataGridTemplateColumn.CellEditingTemplate>
             </DataGridTemplateColumn>
 
-            <DataGridTemplateColumn Width="100">
+            <DataGridTemplateColumn Header="Operation" Width="105" IsReadOnly="True">
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate x:DataType="vm:LabelRow" x:CompileBindings="True">
-                  <Button Margin="8,4" Content="Remove" Click="RemoveLabelClicked" />
+                  <TextBlock Margin="8,0" VerticalAlignment="Center" FontWeight="Bold"
+                             Text="{Binding Operation}" Foreground="{Binding OperationBrush}" />
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+
+            <DataGridTemplateColumn Width="100" IsReadOnly="True">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate x:DataType="vm:LabelRow" x:CompileBindings="True">
+                  <Button Margin="8,4" Content="Remove" Click="RemoveLabelClicked" IsVisible="{Binding CanEdit}" />
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
