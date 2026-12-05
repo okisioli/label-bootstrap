@@ -541,6 +541,8 @@ public partial class MainWindow : Window
             ResultText.Text = result.Failure is null
                 ? $"{repository.FullName}: {changes}"
                 : $"{repository.FullName}: {changes} {result.Failure}";
+            if (result.Failure is null)
+                ClearRepositorySelection();
         }
         catch (HttpRequestException error)
         {
