@@ -2,10 +2,13 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using LabelBootstrap.Models;
 using LabelBootstrap.Services;
 using LabelBootstrap.ViewModels;
@@ -21,6 +24,7 @@ public partial class MainWindow : Window
     private readonly GitHubConnectionPreference connectionPreference;
     private readonly CancellationTokenSource lifetime = new();
     private readonly ObservableCollection<LabelRow> labels = [];
+    private readonly List<LabelRow> presetRows = [];
 
     private LabelPreset savedPreset = new([]);
     private LabelPreset startupPreset = new([]);
@@ -46,6 +50,7 @@ public partial class MainWindow : Window
         this.connectionPreference = connectionPreference;
         InitializeComponent();
         PresetGrid.ItemsSource = labels;
+        PresetGrid.AddHandler(PointerPressedEvent, LabelGridPointerPressed, RoutingStrategies.Tunnel);
         PresetGrid.AddHandler(KeyDownEvent, LabelGridKeyDown, RoutingStrategies.Tunnel);
         Opened += OnOpened;
         Closed += (_, _) => lifetime.Cancel();
@@ -62,7 +67,8 @@ public partial class MainWindow : Window
             savedPreset = startupPreset;
             presetLoaded = true;
             foreach (var label in savedPreset.Labels)
-                labels.Add(new LabelRow(label));
+                presetRows.Add(new LabelRow(label));
+            RefreshLabelGrid();
         }
         catch (Exception error) when (error is JsonException or InvalidDataException or IOException or UnauthorizedAccessException)
         {
@@ -171,6 +177,7 @@ public partial class MainWindow : Window
             SignInPanel.IsVisible = false;
             DeviceCodeText.Text = "";
             SetBusy(false);
+            await RefreshRepositoryPreviewAsync(force: true);
         }
     }
 
@@ -243,10 +250,10 @@ public partial class MainWindow : Window
         RepositoryPicker.Text = "";
     }
 
-    private void RepositoryChanged(object? sender, RoutedEventArgs e)
+    private async void RepositoryChanged(object? sender, RoutedEventArgs e)
     {
-        if (ready)
-            UpdateControls();
+        if (ready && !busy)
+            await RefreshRepositoryPreviewAsync();
     }
 
     private void ClearConnection()
@@ -267,7 +274,8 @@ public partial class MainWindow : Window
     private void LabelCellBeginningEdit(object? sender, DataGridBeginningEditEventArgs e)
     {
         // The grid normally starts editing on any click in its current cell.
-        if (e.EditingEventArgs is PointerPressedEventArgs { ClickCount: < 2 })
+        if (e.Row.DataContext is not LabelRow { CanEdit: true }
+            || e.EditingEventArgs is PointerPressedEventArgs { ClickCount: < 2 })
             e.Cancel = true;
     }
 
@@ -276,6 +284,43 @@ public partial class MainWindow : Window
         cellEditor = e.EditingElement as TextBox;
         cellEditor?.SelectAll();
         UpdateControls();
+    }
+
+    private void LabelGridPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source is Visual visual
+            && visual.FindAncestorOfType<DataGridRow>(includeSelf: true)?.DataContext is LabelRow { CanEdit: false })
+        {
+            e.Handled = true;
+        }
+    }
+
+    private void LabelGridSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (PresetGrid.SelectedItem is not LabelRow { CanEdit: false } repositoryRow)
+            return;
+
+        var index = labels.IndexOf(repositoryRow);
+        var previous = e.RemovedItems.OfType<LabelRow>().FirstOrDefault(row => row.CanEdit);
+        var previousIndex = previous is null ? -1 : labels.IndexOf(previous);
+        if (previousIndex < 0 || index < 0)
+        {
+            PresetGrid.SelectedItem = null;
+            return;
+        }
+
+        // Let keyboard navigation pass through GitHub-only rows.
+        var step = index > previousIndex ? 1 : -1;
+        for (index += step; index >= 0 && index < labels.Count; index += step)
+        {
+            if (labels[index].CanEdit)
+            {
+                PresetGrid.SelectedItem = labels[index];
+                return;
+            }
+        }
+
+        PresetGrid.SelectedItem = previous;
     }
 
     private void LabelGridKeyDown(object? sender, KeyEventArgs e)
@@ -308,14 +353,14 @@ public partial class MainWindow : Window
 
     private void LabelCellEditEnding(object? sender, DataGridCellEditEndingEventArgs e)
     {
-        if (e.EditAction != DataGridEditAction.Commit || e.Row.DataContext is not LabelRow label
+        if (e.EditAction != DataGridEditAction.Commit || e.Row.DataContext is not LabelRow { PresetEntry: { } preset } label
             || e.EditingElement is not TextBox textBox)
             return;
 
         var text = textBox.Text?.Trim() ?? "";
         var entry = e.Column == PresetGrid.Columns[1]
-            ? label.Entry with { Name = text }
-            : label.Entry with { Description = text };
+            ? preset with { Name = text }
+            : preset with { Description = text };
 
         UpdateLabel(label, entry);
     }
@@ -324,6 +369,7 @@ public partial class MainWindow : Window
     {
         cellEditor = null;
         UpdateControls();
+        Dispatcher.UIThread.Post(RefreshLabelGrid);
     }
 
     private void AddLabelClicked(object? sender, RoutedEventArgs e)
@@ -334,7 +380,8 @@ public partial class MainWindow : Window
         if (newLabel is null)
         {
             newLabel = new LabelRow(new LabelPresetEntry("", "808080"));
-            labels.Add(newLabel);
+            presetRows.Add(newLabel);
+            RefreshLabelGrid();
         }
 
         var nameColumn = PresetGrid.Columns[1];
@@ -348,7 +395,7 @@ public partial class MainWindow : Window
 
     private void RemoveLabelClicked(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Button { DataContext: LabelRow label })
+        if (sender is not Button { DataContext: LabelRow { CanEdit: true } label })
             return;
 
         if (label == newLabel)
@@ -358,8 +405,8 @@ public partial class MainWindow : Window
         }
         else if (PresetGrid.CommitEdit())
         {
-            labels.Remove(label);
-            UpdateControls();
+            presetRows.Remove(label);
+            RefreshLabelGrid();
         }
     }
 
@@ -369,13 +416,13 @@ public partial class MainWindow : Window
             return;
 
         newLabel = null;
-        labels.Remove(draft);
-        UpdateControls();
+        presetRows.Remove(draft);
+        RefreshLabelGrid();
     }
 
     private void LabelColorClicked(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Button { DataContext: LabelRow label } button
+        if (sender is not Button { DataContext: LabelRow { CanEdit: true } label } button
             || FlyoutBase.GetAttachedFlyout(button) is not Flyout { Content: ColorView view } flyout
             || !PresetGrid.CommitEdit())
             return;
@@ -393,6 +440,7 @@ public partial class MainWindow : Window
         view.RemoveHandler(KeyDownEvent, LabelColorKeyDown);
         view.DataContext = null;
         colorFlyout = null;
+        Dispatcher.UIThread.Post(RefreshLabelGrid);
     }
 
     private void LabelColorOpened(object? sender, EventArgs e)
@@ -408,21 +456,21 @@ public partial class MainWindow : Window
     private void LabelColorKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Enter or Key.Escape)
-            || sender is not ColorView { DataContext: LabelRow label } view)
+            || sender is not ColorView { DataContext: LabelRow { PresetEntry: { } preset } label } view)
             return;
 
         e.Handled = true;
         if (e.Key == Key.Enter && view.Color != label.Color)
         {
             var color = view.Color;
-            UpdateLabel(label, label.Entry with { Color = $"{color.R:X2}{color.G:X2}{color.B:X2}" });
+            UpdateLabel(label, preset with { Color = $"{color.R:X2}{color.G:X2}{color.B:X2}" });
         }
         colorFlyout?.Hide();
     }
 
     private void UpdateLabel(LabelRow label, LabelPresetEntry entry)
     {
-        if (entry == label.Entry)
+        if (entry == label.PresetEntry)
             return;
 
         label.Update(entry);
@@ -442,20 +490,20 @@ public partial class MainWindow : Window
     {
         PresetGrid.CancelEdit();
         newLabel = null;
-        labels.Clear();
+        presetRows.Clear();
         foreach (var label in startupPreset.Labels)
-            labels.Add(new LabelRow(label));
+            presetRows.Add(new LabelRow(label));
 
         ResultText.Text = "Restored the preset from when the app opened.";
-        UpdateControls();
+        RefreshLabelGrid();
     }
 
     private bool HasChangesComparedTo(LabelPreset preset) =>
-        !labels.Select(row => row.Entry).SequenceEqual(preset.Labels);
+        !presetRows.Select(row => row.PresetEntry).SequenceEqual(preset.Labels);
 
     private bool TrySavePreset()
     {
-        var next = savedPreset with { Labels = labels.Select(row => row.Entry).ToArray() };
+        var next = savedPreset with { Labels = presetRows.Select(row => row.PresetEntry!).ToArray() };
         try
         {
             presets.Save(next);
@@ -474,6 +522,8 @@ public partial class MainWindow : Window
     private async void ApplyClicked(object? sender, RoutedEventArgs e)
     {
         if (githubToken is not { } token || SelectedRepository is not { } repository
+            || repositoryLabels is not { } preview || previewFailure is not null
+            || !string.Equals(repository.FullName, previewRepositoryName, StringComparison.OrdinalIgnoreCase)
             || !PresetGrid.CommitEdit() || !TrySavePreset())
             return;
 
@@ -482,11 +532,11 @@ public partial class MainWindow : Window
         ResultText.Text = $"Applying labels to {repository.FullName}…";
         try
         {
-            var result = await repositories.ApplyAsync(repository, savedPreset, token, lifetime.Token);
+            var result = await repositories.ApplyAsync(repository, savedPreset, preview, token, lifetime.Token);
             var changes = $"Added {result.Created}, updated {result.Updated}, deleted {result.Deleted}.";
             ResultText.Text = result.Failure is null
                 ? $"{repository.FullName}: {changes}"
-                : $"{repository.FullName}: {changes} {result.Failure} You can retry Apply Labels.";
+                : $"{repository.FullName}: {changes} {result.Failure}";
         }
         catch (HttpRequestException error)
         {
@@ -495,6 +545,10 @@ public partial class MainWindow : Window
         catch (JsonException)
         {
             ResultText.Text = "GitHub returned an unreadable label list.";
+        }
+        catch (InvalidDataException error)
+        {
+            ResultText.Text = error.Message;
         }
         catch (OperationCanceledException) when (!lifetime.IsCancellationRequested)
         {
@@ -507,6 +561,7 @@ public partial class MainWindow : Window
         {
             ApplyProgress.IsVisible = false;
             SetBusy(false);
+            await RefreshRepositoryPreviewAsync(force: true);
         }
     }
 
@@ -532,7 +587,8 @@ public partial class MainWindow : Window
         UndoChangesButton.IsEnabled = PresetGrid.IsEnabled
             && (cellEditor is not null || HasChangesComparedTo(startupPreset));
         ApplyButton.IsEnabled = ready && !busy && presetLoaded && githubToken is not null
-            && SelectedRepository is not null;
+            && repositoryLabels is not null && previewFailure is null
+            && string.Equals(SelectedRepository?.FullName, previewRepositoryName, StringComparison.OrdinalIgnoreCase);
     }
 
 }
