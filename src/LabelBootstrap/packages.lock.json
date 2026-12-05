@@ -50,11 +50,11 @@
         "resolved": "8.4.2",
         "contentHash": "WadCzGEc2U+3e20avRLng4qNtt4zoOGWrdUISqJWrHe3/FSnrYjuM5Sb4yQb09LhkBXrrI4Zt3dLKgRMbItsrg=="
       },
-      "Okisioli.Teacups.Auth.GitHub": {
+      "Okisioli.Teacups.Connect.GitHub": {
         "type": "Direct",
         "requested": "[0.1.0, )",
         "resolved": "0.1.0",
-        "contentHash": "Hcj0I3ed0FekQ+wrIL1lAazku65Epydmxn1yVXuYy/7Bv+RpgzzlI0LopTvKfqOuDJpDAlZWxpKr84sn4IU/kg=="
+        "contentHash": "gGgN2nJ2OmBlGl5gn8Rlbp1hCVOG3ZtCs3r8ih9oLRiDEoQK0ONphql5OlK0BTtVqH1BlM5gmWDumVibfmHIpQ=="
       },
       "Okisioli.Teacups.UI.Behaviors.Avalonia": {
         "type": "Direct",

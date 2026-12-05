@@ -12,7 +12,7 @@ using Avalonia.VisualTree;
 using LabelBootstrap.Models;
 using LabelBootstrap.Services;
 using LabelBootstrap.ViewModels;
-using Okisioli.Teacups.Auth.GitHub;
+using Okisioli.Teacups.Connect.GitHub;
 
 namespace LabelBootstrap.Views;
 
