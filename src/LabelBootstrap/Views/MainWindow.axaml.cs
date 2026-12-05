@@ -2,11 +2,13 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using LabelBootstrap.Models;
 using LabelBootstrap.Services;
 using LabelBootstrap.ViewModels;
@@ -48,6 +50,7 @@ public partial class MainWindow : Window
         this.connectionPreference = connectionPreference;
         InitializeComponent();
         PresetGrid.ItemsSource = labels;
+        PresetGrid.AddHandler(PointerPressedEvent, LabelGridPointerPressed, RoutingStrategies.Tunnel);
         PresetGrid.AddHandler(KeyDownEvent, LabelGridKeyDown, RoutingStrategies.Tunnel);
         Opened += OnOpened;
         Closed += (_, _) => lifetime.Cancel();
@@ -281,6 +284,43 @@ public partial class MainWindow : Window
         cellEditor = e.EditingElement as TextBox;
         cellEditor?.SelectAll();
         UpdateControls();
+    }
+
+    private void LabelGridPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source is Visual visual
+            && visual.FindAncestorOfType<DataGridRow>(includeSelf: true)?.DataContext is LabelRow { CanEdit: false })
+        {
+            e.Handled = true;
+        }
+    }
+
+    private void LabelGridSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (PresetGrid.SelectedItem is not LabelRow { CanEdit: false } repositoryRow)
+            return;
+
+        var index = labels.IndexOf(repositoryRow);
+        var previous = e.RemovedItems.OfType<LabelRow>().FirstOrDefault(row => row.CanEdit);
+        var previousIndex = previous is null ? -1 : labels.IndexOf(previous);
+        if (previousIndex < 0 || index < 0)
+        {
+            PresetGrid.SelectedItem = null;
+            return;
+        }
+
+        // Let keyboard navigation pass through GitHub-only rows.
+        var step = index > previousIndex ? 1 : -1;
+        for (index += step; index >= 0 && index < labels.Count; index += step)
+        {
+            if (labels[index].CanEdit)
+            {
+                PresetGrid.SelectedItem = labels[index];
+                return;
+            }
+        }
+
+        PresetGrid.SelectedItem = previous;
     }
 
     private void LabelGridKeyDown(object? sender, KeyEventArgs e)

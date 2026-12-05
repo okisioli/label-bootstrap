@@ -7,10 +7,10 @@ namespace LabelBootstrap.ViewModels;
 
 public sealed class LabelRow : ObservableObject
 {
-    private static readonly IBrush AddBrush = new SolidColorBrush(Color.Parse("#ADE5BF"));
-    private static readonly IBrush RemoveBrush = new SolidColorBrush(Color.Parse("#F5B4BA"));
-    private static readonly IBrush ModifyBrush = new SolidColorBrush(Color.Parse("#F6D878"));
-    private static readonly IBrush UnchangedBrush = new SolidColorBrush(Color.Parse("#E1E3E5"));
+    private static readonly IBrush AddBrush = new SolidColorBrush(Color.Parse("#008F45"));
+    private static readonly IBrush RemoveBrush = new SolidColorBrush(Color.Parse("#E3424F"));
+    private static readonly IBrush ModifyBrush = new SolidColorBrush(Color.Parse("#9C7900"));
+    private static readonly IBrush UnchangedBrush = new SolidColorBrush(Color.Parse("#7E7E7E"));
 
     private LabelOperation? operation;
 

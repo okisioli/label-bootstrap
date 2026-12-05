@@ -62,6 +62,7 @@
                   HeadersVisibility="Column" GridLinesVisibility="Horizontal" SelectionMode="Single"
                   CanUserReorderColumns="False" CanUserSortColumns="False"
                   AutomationProperties.Name="Label preset"
+                  SelectionChanged="LabelGridSelectionChanged"
                   BeginningEdit="LabelCellBeginningEdit" PreparingCellForEdit="LabelCellPreparingForEdit"
                   CellEditEnding="LabelCellEditEnding" CellEditEnded="LabelCellEditEnded">
           <DataGrid.Columns>
@@ -119,10 +120,8 @@
             <DataGridTemplateColumn Header="Operation" Width="105" IsReadOnly="True">
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate x:DataType="vm:LabelRow" x:CompileBindings="True">
-                  <Border Margin="8,4" Padding="7,3" HorizontalAlignment="Left" VerticalAlignment="Center"
-                          CornerRadius="4" Background="{Binding OperationBrush}">
-                    <TextBlock Text="{Binding Operation}" Foreground="#242628" />
-                  </Border>
+                  <TextBlock Margin="8,0" VerticalAlignment="Center" FontWeight="Bold"
+                             Text="{Binding Operation}" Foreground="{Binding OperationBrush}" />
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
