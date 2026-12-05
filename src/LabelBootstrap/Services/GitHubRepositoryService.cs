@@ -32,10 +32,17 @@ internal sealed class GitHubRepositoryService(HttpClient http)
             || label.Color is not { Length: 6 } || !label.Color.All(Uri.IsHexDigit)))
             throw new InvalidDataException("GitHub returned an unreadable label list.");
 
-        return labels;
+        if (labels.Select(label => label.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != labels.Count)
+            throw new InvalidDataException("GitHub returned duplicate label names.");
+
+        return labels.Select(label => label with
+        {
+            Color = label.Color.ToLowerInvariant(),
+            Description = label.Description ?? ""
+        }).ToList();
     }
 
-    public async Task<LabelApplyResult> ApplyAsync(GitHubRepository repository, LabelPreset preset,
+    public async Task<LabelApplyResult> ApplyAsync(GitHubRepository repository, LabelPlan plan,
         IReadOnlyList<LabelPresetEntry> preview, string token, CancellationToken cancellationToken)
     {
         if (!repository.CanWrite)
@@ -44,15 +51,9 @@ internal sealed class GitHubRepositoryService(HttpClient http)
         var root = LabelsEndpoint(repository);
         var existing = await ListLabelsAsync(repository, token, cancellationToken);
         if (!existing.ToHashSet().SetEquals(preview))
-            return new LabelApplyResult(0, 0, 0, "The repository labels changed. Review the refreshed preview before applying.");
+            return new LabelApplyResult([], "The repository labels changed. Refresh and review the current labels before saving or applying.");
 
-        var plan = LabelPlan.Create(preset, existing);
-        if (plan.Failure is not null)
-            return new LabelApplyResult(0, 0, 0, plan.Failure);
-
-        var created = 0;
-        var updated = 0;
-        var deleted = 0;
+        var completed = new List<LabelChange>();
         try
         {
             foreach (var change in plan.Changes)
@@ -63,34 +64,34 @@ internal sealed class GitHubRepositoryService(HttpClient http)
                         var label = change.Desired!;
                         await ChangeAsync(HttpMethod.Post, root, token,
                             new { label.Name, label.Color, Description = label.Description ?? "" }, cancellationToken);
-                        created++;
+                        completed.Add(change);
                         break;
                     case LabelOperation.Modify:
                         await ChangeAsync(HttpMethod.Patch, LabelEndpoint(root, change.Current!.Name),
                             token, change.Fields, cancellationToken);
-                        updated++;
+                        completed.Add(change);
                         break;
                     case LabelOperation.Remove:
                         await ChangeAsync(HttpMethod.Delete, LabelEndpoint(root, change.Current!.Name),
                             token, null, cancellationToken);
-                        deleted++;
+                        completed.Add(change);
                         break;
                 }
             }
 
-            return new LabelApplyResult(created, updated, deleted, null);
+            return new LabelApplyResult(completed, null);
         }
         catch (HttpRequestException error)
         {
-            return new LabelApplyResult(created, updated, deleted, DescribeFailure(error));
+            return new LabelApplyResult(completed, DescribeFailure(error));
         }
         catch (InvalidDataException error)
         {
-            return new LabelApplyResult(created, updated, deleted, error.Message);
+            return new LabelApplyResult(completed, error.Message);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return new LabelApplyResult(created, updated, deleted, "GitHub took too long to respond.");
+            return new LabelApplyResult(completed, "GitHub took too long to respond.");
         }
     }
 
@@ -155,4 +156,9 @@ internal sealed class GitHubRepositoryService(HttpClient http)
     }
 }
 
-internal sealed record LabelApplyResult(int Created, int Updated, int Deleted, string? Failure);
+internal sealed record LabelApplyResult(IReadOnlyList<LabelChange> Completed, string? Failure)
+{
+    public string Summary => $"Added {Count(LabelOperation.Add)}, updated {Count(LabelOperation.Modify)}, deleted {Count(LabelOperation.Remove)}.";
+
+    private int Count(LabelOperation operation) => Completed.Count(change => change.Operation == operation);
+}

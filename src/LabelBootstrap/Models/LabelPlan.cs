@@ -38,46 +38,58 @@ internal sealed class LabelChange(LabelPresetEntry? desired, LabelPresetEntry? c
 
 internal sealed record LabelPlan(LabelChange[] Changes, string? Failure = null)
 {
-    public static LabelPlan Create(LabelPreset preset, IReadOnlyList<LabelPresetEntry> existing)
+    public static LabelPlan Create(IReadOnlyList<LabelPresetEntry> defaults, IReadOnlyList<LabelPresetEntry> existing)
     {
-        var desired = preset.EffectiveLabels();
-        var desiredByName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        for (var index = 0; index < desired.Length; index++)
+        var unmatched = existing.ToDictionary(label => label.Name, StringComparer.OrdinalIgnoreCase);
+        var changes = new List<LabelChange>();
+        var missing = new List<LabelPresetEntry>();
+        foreach (var label in defaults)
         {
-            // Match the entered name because lowercasing can hide camel-case word boundaries.
-            foreach (var name in LabelName.MatchKeys(preset.Labels[index].Name))
-            {
-                if (!desiredByName.TryAdd(name, index))
-                    return new([], $"The preset names “{desired[desiredByName[name]].Name}” and “{preset.Labels[index].Name}” are equivalent.");
-            }
-        }
-
-        var matches = new LabelPresetEntry?[desired.Length];
-        var extraLabels = new List<LabelChange>();
-        foreach (var label in existing)
-        {
-            int? match = null;
-            foreach (var name in LabelName.MatchKeys(label.Name))
-            {
-                if (!desiredByName.TryGetValue(name, out var candidate))
-                    continue;
-
-                if (match is { } previous && previous != candidate)
-                    return new([], $"GitHub label “{label.Name}” matches both “{desired[previous].Name}” and “{desired[candidate].Name}” in the preset.");
-
-                match = candidate;
-            }
-
-            if (match is not { } index)
-                extraLabels.Add(new LabelChange(null, label));
-            else if (matches[index] is { } previous)
-                return new([], $"GitHub labels “{previous.Name}” and “{label.Name}” both match “{desired[index].Name}”.");
+            if (unmatched.Remove(label.Name, out var current))
+                changes.Add(new LabelChange(label, current));
             else
-                matches[index] = label;
+                missing.Add(label);
         }
 
-        // Add and update preset labels before deleting any repository-only labels.
-        return new(desired.Select((label, index) => new LabelChange(label, matches[index]))
-            .Concat(extraLabels).ToArray());
+        // Match legacy spelling variants after reserving exact names on both sides.
+        var candidates = unmatched.Values.SelectMany(label => LabelName.MatchKeys(label.Name)
+            .Select(key => (Key: key, Label: label)))
+            .ToLookup(entry => entry.Key, entry => entry.Label, StringComparer.OrdinalIgnoreCase);
+        foreach (var label in missing)
+        {
+            var matches = LabelName.MatchKeys(label.Name).SelectMany(key => candidates[key]).Distinct().ToArray();
+            if (matches.Length > 1 || (matches.Length == 1 && !unmatched.Remove(matches[0].Name)))
+                return new([], $"The label “{label.Name}” has an ambiguous spelling match.");
+
+            changes.Add(new LabelChange(label, matches.SingleOrDefault()));
+        }
+
+        changes.AddRange(unmatched.Values.Select(label => new LabelChange(null, label)));
+        return new(changes.ToArray());
+    }
+
+    public static LabelPlan ForProfile(IReadOnlyList<LabelPresetEntry> existing, IEnumerable<LabelChange> edits)
+    {
+        var pending = edits.ToList();
+        var names = existing.Select(label => label.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var ordered = new List<LabelChange>();
+        while (pending.Count > 0)
+        {
+            var change = pending.FirstOrDefault(edit => edit.Desired is { } desired
+                && (string.Equals(desired.Name, edit.Current?.Name, StringComparison.OrdinalIgnoreCase)
+                    || !names.Contains(desired.Name)))
+                ?? pending.FirstOrDefault(edit => edit.Operation == LabelOperation.Remove);
+            if (change is null)
+                return new([], "Two or more labels need each other's names. Save an intermediate name first.");
+
+            pending.Remove(change);
+            ordered.Add(change);
+            if (change.Current is { } current)
+                names.Remove(current.Name);
+            if (change.Desired is { } next)
+                names.Add(next.Name);
+        }
+
+        return new(ordered.ToArray());
     }
 }
