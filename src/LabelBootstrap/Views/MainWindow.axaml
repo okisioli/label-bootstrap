@@ -3,7 +3,7 @@
         xmlns:models="using:LabelBootstrap.Models"
         xmlns:vm="using:LabelBootstrap.ViewModels"
         x:Class="LabelBootstrap.Views.MainWindow"
-        Title="Label Bootstrap" Width="870" Height="610" MinWidth="650" MinHeight="460">
+        Title="Label Bootstrap" Width="870" Height="610" MinWidth="690" MinHeight="460">
   <Grid RowDefinitions="Auto,*,Auto" Margin="26" RowSpacing="16">
     <StackPanel Spacing="8">
       <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10">
@@ -28,6 +28,8 @@
       </Grid>
       <TextBlock x:Name="ConnectionText" TextWrapping="Wrap" />
       <TextBlock x:Name="ConnectionError" Foreground="#D94B57" TextWrapping="Wrap" IsVisible="False" />
+      <TextBlock x:Name="PreviewStatus" TextWrapping="Wrap" IsVisible="False"
+                 AutomationProperties.LiveSetting="Polite" />
       <StackPanel x:Name="SignInPanel" Orientation="Horizontal" Spacing="8" IsVisible="False">
         <TextBlock Text="One-time code" VerticalAlignment="Center" />
         <TextBox x:Name="DeviceCodeText" IsReadOnly="True" AutomationProperties.Name="One-time code"
@@ -63,10 +65,11 @@
                   BeginningEdit="LabelCellBeginningEdit" PreparingCellForEdit="LabelCellPreparingForEdit"
                   CellEditEnding="LabelCellEditEnding" CellEditEnded="LabelCellEditEnded">
           <DataGrid.Columns>
-            <DataGridTemplateColumn Header="Color" Width="146">
+            <DataGridTemplateColumn Header="Color" Width="146" IsReadOnly="True">
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate x:DataType="vm:LabelRow" x:CompileBindings="True">
-                  <Button Margin="8,4" Click="LabelColorClicked" AutomationProperties.Name="Label color">
+                  <Button Margin="8,4" Click="LabelColorClicked" AutomationProperties.Name="Label color"
+                          IsEnabled="{Binding CanEdit}">
                     <FlyoutBase.AttachedFlyout>
                       <Flyout Placement="BottomEdgeAlignedLeft" Opened="LabelColorOpened" Closed="LabelColorClosed">
                         <ColorView Width="290" Focusable="True" IsAlphaEnabled="False" IsAlphaVisible="False"
@@ -113,10 +116,21 @@
               </DataGridTemplateColumn.CellEditingTemplate>
             </DataGridTemplateColumn>
 
-            <DataGridTemplateColumn Width="100">
+            <DataGridTemplateColumn Header="Operation" Width="105" IsReadOnly="True">
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate x:DataType="vm:LabelRow" x:CompileBindings="True">
-                  <Button Margin="8,4" Content="Remove" Click="RemoveLabelClicked" />
+                  <Border Margin="8,4" Padding="7,3" HorizontalAlignment="Left" VerticalAlignment="Center"
+                          CornerRadius="4" Background="{Binding OperationBrush}">
+                    <TextBlock Text="{Binding Operation}" Foreground="#242628" />
+                  </Border>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+
+            <DataGridTemplateColumn Width="100" IsReadOnly="True">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate x:DataType="vm:LabelRow" x:CompileBindings="True">
+                  <Button Margin="8,4" Content="Remove" Click="RemoveLabelClicked" IsVisible="{Binding CanEdit}" />
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
