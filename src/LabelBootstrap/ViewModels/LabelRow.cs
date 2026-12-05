@@ -1,14 +1,13 @@
 using System.ComponentModel;
 using Avalonia.Media;
+using CommunityToolkit.Mvvm.ComponentModel;
 using LabelBootstrap.Models;
 
 namespace LabelBootstrap.ViewModels;
 
-public sealed class LabelRow : INotifyPropertyChanged
+public sealed class LabelRow : ObservableObject
 {
     internal LabelRow(LabelPresetEntry entry) => Entry = entry;
-
-    public event PropertyChangedEventHandler? PropertyChanged;
 
     internal LabelPresetEntry Entry { get; private set; }
     internal bool IsNew => Entry.Name.Length == 0;
@@ -23,6 +22,6 @@ public sealed class LabelRow : INotifyPropertyChanged
     internal void Update(LabelPresetEntry entry)
     {
         Entry = entry;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+        OnPropertyChanged(new PropertyChangedEventArgs(null));
     }
 }
