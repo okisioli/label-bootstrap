@@ -1,5 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:behaviors="using:Okisioli.Teacups.UI.Behaviors.Avalonia"
+        xmlns:i="using:Avalonia.Xaml.Interactivity"
         xmlns:models="using:LabelBootstrap.Models"
         xmlns:vm="using:LabelBootstrap.ViewModels"
         x:Class="LabelBootstrap.Views.MainWindow"
@@ -16,6 +18,9 @@
                          FilterMode="ContainsOrdinal" MinimumPrefixLength="1" IsTextCompletionEnabled="False"
                          ValueMemberBinding="{ReflectionBinding FullName}"
                          TextChanged="RepositoryChanged" SelectionChanged="RepositoryChanged">
+          <i:Interaction.Behaviors>
+            <behaviors:ClearTextOnEscapeBehavior SelectAllFirst="True" />
+          </i:Interaction.Behaviors>
           <AutoCompleteBox.ItemTemplate>
             <DataTemplate x:DataType="models:GitHubRepository" x:CompileBindings="True">
               <TextBlock Text="{Binding FullName}" TextTrimming="CharacterEllipsis" />

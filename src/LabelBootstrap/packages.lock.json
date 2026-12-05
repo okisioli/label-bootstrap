@@ -56,6 +56,16 @@
         "resolved": "0.1.0",
         "contentHash": "Hcj0I3ed0FekQ+wrIL1lAazku65Epydmxn1yVXuYy/7Bv+RpgzzlI0LopTvKfqOuDJpDAlZWxpKr84sn4IU/kg=="
       },
+      "Okisioli.Teacups.UI.Behaviors.Avalonia": {
+        "type": "Direct",
+        "requested": "[0.13.0, )",
+        "resolved": "0.13.0",
+        "contentHash": "/8VwyZqvW9FEeXjuvIzka+LpNyh5rB47R+oAPiOKHxMAGk92J9wZUorrjbzRvEP6XwDOVtSsdrtji5+YEcV7/A==",
+        "dependencies": {
+          "Avalonia": "12.1.0",
+          "Xaml.Behaviors.Interactivity": "12.0.5"
+        }
+      },
       "Avalonia": {
         "type": "Transitive",
         "resolved": "12.1.0",
@@ -218,6 +228,14 @@
         "type": "Transitive",
         "resolved": "0.94.1",
         "contentHash": "11YMr7FnAbL83bQmVxlhbIKHvSLxjO81D12Ej0QMSGXMDTxNA9MTOa4MQxx43nv5el/efuPHwzyrj6a5ha2gug=="
+      },
+      "Xaml.Behaviors.Interactivity": {
+        "type": "Transitive",
+        "resolved": "12.0.5",
+        "contentHash": "aoXlptjbRIDorjv4yzdClkBUZX1awi9/3iaORMsDkBceDzY03N5ZMMNRAKfp+MWz/z3YsKzy0GxZMkCUAlYxqQ==",
+        "dependencies": {
+          "Avalonia": "12.0.5"
+        }
       }
     }
   }
