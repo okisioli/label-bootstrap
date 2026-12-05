@@ -487,6 +487,8 @@ public partial class MainWindow : Window
             ResultText.Text = result.Failure is null
                 ? $"{repository.FullName}: {changes}"
                 : $"{repository.FullName}: {changes} {result.Failure} You can retry Apply Labels.";
+            if (result.Failure is null)
+                ClearRepositorySelection();
         }
         catch (HttpRequestException error)
         {
