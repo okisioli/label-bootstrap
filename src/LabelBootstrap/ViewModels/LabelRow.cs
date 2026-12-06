@@ -12,24 +12,23 @@ public sealed class LabelRow : ObservableObject
     private static readonly IBrush ModifyBrush = new SolidColorBrush(Color.Parse("#9C7900"));
     private static readonly IBrush UnchangedBrush = new SolidColorBrush(Color.Parse("#7E7E7E"));
 
-    private LabelOperation? operation;
+    private readonly LabelOperation? operation;
 
-    internal LabelRow(LabelPresetEntry entry, bool fromRepository = false)
+    private LabelPresetEntry entry;
+
+    internal LabelRow(LabelPresetEntry entry, bool canEdit = true, LabelOperation? operation = null)
     {
-        if (fromRepository)
-            RepositoryEntry = entry;
-        else
-            PresetEntry = entry;
+        this.entry = entry;
+        this.operation = operation;
+        CanEdit = canEdit;
     }
 
-    internal LabelPresetEntry? PresetEntry { get; private set; }
-    internal LabelPresetEntry? RepositoryEntry { get; private set; }
-    private LabelPresetEntry Entry => PresetEntry ?? RepositoryEntry!;
-    internal bool IsNew => PresetEntry is { Name.Length: 0 };
+    internal LabelPresetEntry Entry => entry;
+    internal LabelPresetEntry? SavedEntry { get; set; }
+    internal bool IsNew => string.IsNullOrEmpty(Name);
 
-    public bool CanEdit => PresetEntry is not null;
+    public bool CanEdit { get; }
     public string Name => Entry.Name;
-    public string DisplayName => CanEdit ? LabelName.Format(Name) : Name;
     public string Description => Entry.Description ?? "";
     public Color Color => Color.Parse(Hex);
     public IBrush Swatch => new SolidColorBrush(Color);
@@ -63,14 +62,7 @@ public sealed class LabelRow : ObservableObject
 
     internal void Update(LabelPresetEntry entry)
     {
-        PresetEntry = entry;
+        this.entry = entry;
         OnPropertyChanged(new PropertyChangedEventArgs(null));
-    }
-
-    internal void SetPreview(LabelPresetEntry? repositoryEntry, LabelOperation? nextOperation)
-    {
-        RepositoryEntry = repositoryEntry;
-        if (SetProperty(ref operation, nextOperation, nameof(Operation)))
-            OnPropertyChanged(nameof(OperationBrush));
     }
 }

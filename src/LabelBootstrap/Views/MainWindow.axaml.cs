@@ -1,14 +1,13 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Net;
 using System.Text.Json;
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using LabelBootstrap.Models;
 using LabelBootstrap.Services;
 using LabelBootstrap.ViewModels;
@@ -20,19 +19,18 @@ public partial class MainWindow : Window
 {
     private readonly GitHubCliAuthentication authentication;
     private readonly GitHubRepositoryService repositories;
-    private readonly PresetStore presets;
     private readonly GitHubConnectionPreference connectionPreference;
     private readonly CancellationTokenSource lifetime = new();
     private readonly ObservableCollection<LabelRow> labels = [];
     private readonly List<LabelRow> presetRows = [];
 
-    private LabelPreset savedPreset = new([]);
-    private LabelPreset startupPreset = new([]);
+    private GitHubRepository? profileRepository;
+    private List<LabelPresetEntry> savedLabels = [];
+    private GitHubRepository[] repositoryChoices = [];
     private CancellationTokenSource? signInCancellation;
     private string? githubToken;
     private string? loadedAccount;
     private bool ready;
-    private bool presetLoaded;
     private TextBox? cellEditor;
     private LabelRow? newLabel;
     private Flyout? colorFlyout;
@@ -40,19 +38,18 @@ public partial class MainWindow : Window
     private bool busy;
 
     public MainWindow() : this(new GitHubCliAuthentication(), new GitHubRepositoryService(),
-        new PresetStore(), new GitHubConnectionPreference()) { }
+        new GitHubConnectionPreference()) { }
 
     internal MainWindow(GitHubCliAuthentication authentication, GitHubRepositoryService repositories,
-        PresetStore presets, GitHubConnectionPreference connectionPreference)
+        GitHubConnectionPreference connectionPreference)
     {
         this.authentication = authentication;
         this.repositories = repositories;
-        this.presets = presets;
         this.connectionPreference = connectionPreference;
         InitializeComponent();
         PresetGrid.ItemsSource = labels;
-        PresetGrid.AddHandler(PointerPressedEvent, LabelGridPointerPressed, RoutingStrategies.Tunnel);
         PresetGrid.AddHandler(KeyDownEvent, LabelGridKeyDown, RoutingStrategies.Tunnel);
+        RepositoryPicker.AddHandler(KeyDownEvent, RepositoryPickerKeyDown, RoutingStrategies.Tunnel);
         Opened += OnOpened;
         Closed += (_, _) => lifetime.Cancel();
         UpdateControls();
@@ -61,29 +58,8 @@ public partial class MainWindow : Window
     private async void OnOpened(object? sender, EventArgs e)
     {
         Opened -= OnOpened;
-        SetBusy(true);
-        try
-        {
-            startupPreset = (await presets.LoadAsync(lifetime.Token)) with { ForceLowercase = true, ForceHyphens = true };
-            savedPreset = startupPreset;
-            presetLoaded = true;
-            foreach (var label in savedPreset.Labels)
-                presetRows.Add(new LabelRow(label));
-            RefreshLabelGrid();
-        }
-        catch (Exception error) when (error is JsonException or InvalidDataException or IOException or UnauthorizedAccessException)
-        {
-            ResultText.Text = $"Could not load the saved preset. {error.Message}";
-        }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
-        {
-            return;
-        }
-        finally
-        {
-            ready = true;
-            SetBusy(false);
-        }
+        ready = true;
+        UpdateControls();
 
         if (connectionPreference.IsSignedOut)
             ConnectionText.Text = "Signed out of Label Bootstrap.";
@@ -121,23 +97,40 @@ public partial class MainWindow : Window
                 return;
             }
 
-            ConnectionText.Text = $"Signed in as @{account}. Loading repositories…";
+            ConnectionText.Text = $"Signed in as @{account}. Loading GitHub labels and repositories…";
             var token = await authentication.GetAccessTokenAsync(connection.Token);
             var choices = await repositories.ListWritableRepositoriesAsync(token, connection.Token);
             if (allowBrowserSignIn)
                 connectionPreference.ResumeSignIn();
 
-            var sameAccount = loadedAccount == account;
-            var selection = sameAccount ? SelectedRepository : null;
-            var search = sameAccount ? RepositoryPicker.Text : "";
+            var profileName = $"{account}/{account}";
+            var profile = choices.FirstOrDefault(repo => SameRepository(repo.FullName, profileName));
+            List<LabelPresetEntry>? loadedLabels = null;
+            if (profile is not null)
+            {
+                try
+                {
+                    loadedLabels = await repositories.ListLabelsAsync(profile, token, connection.Token);
+                }
+                catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
+                {
+                    profile = null;
+                }
+            }
+
+            if (!SameRepository(loadedAccount, account) || loadedLabels is null
+                || !savedLabels.ToHashSet().SetEquals(loadedLabels))
+                ReplaceDefaults(loadedLabels ?? []);
             loadedAccount = account;
             githubToken = token;
-            RepositoryPicker.ItemsSource = choices;
-            RepositoryPicker.SelectedItem = choices.FirstOrDefault(repository => repository.FullName == selection?.FullName);
-            RepositoryPicker.Text = search;
-            ConnectionText.Text = choices.Length == 0
-                ? $"Signed in as @{account}. No repositories with write access were found."
-                : $"Signed in as @{account}.";
+            profileRepository = profile;
+            ResultText.Text = "";
+            repositoryChoices = choices.Where(repo => !SameRepository(repo.FullName, profileName)).ToArray();
+            ClearRepositorySelection();
+            RepositoryPicker.ItemsSource = repositoryChoices;
+            ConnectionText.Text = $"Signed in as @{account}.";
+            if (profile is null)
+                ReportConnectionError($"A writable GitHub profile repository ({profileName}) is required. Refresh GitHub after it becomes available.");
         }
         catch (GitHubCliException error)
         {
@@ -157,7 +150,13 @@ public partial class MainWindow : Window
         {
             ClearConnection();
             ConnectionText.Text = "";
-            ReportConnectionError("GitHub returned an unreadable repository list.");
+            ReportConnectionError("GitHub returned unreadable repositories or labels.");
+        }
+        catch (InvalidDataException error)
+        {
+            ClearConnection();
+            ConnectionText.Text = "";
+            ReportConnectionError(error.Message);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -212,7 +211,7 @@ public partial class MainWindow : Window
 
     private void CancelSignInClicked(object? sender, RoutedEventArgs e) => signInCancellation?.Cancel();
 
-    private void SignOutClicked(object? sender, RoutedEventArgs e)
+    private async void SignOutClicked(object? sender, RoutedEventArgs e)
     {
         if (loadedAccount is null || busy)
             return;
@@ -229,19 +228,44 @@ public partial class MainWindow : Window
         {
             ReportConnectionError("Could not remember sign-out for the next launch.");
         }
+
+        await RefreshRepositoryPreviewAsync(force: true);
     }
 
     private GitHubRepository? SelectedRepository =>
         RepositoryPicker.SelectedItem is GitHubRepository repository
-        && string.Equals(RepositoryPicker.Text, repository.FullName, StringComparison.OrdinalIgnoreCase)
+        && SameRepository(RepositoryPicker.Text, repository.FullName)
             ? repository
             : null;
 
-    private void ClearRepositoryClicked(object? sender, RoutedEventArgs e)
+    private static bool SameRepository(string? first, string? second) =>
+        string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
+
+    private async void RepositoryPickerKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || busy)
+            return;
+
+        var search = RepositoryPicker.Text?.Trim();
+        if (search is not { Length: > 0 })
+            return;
+
+        var match = repositoryChoices.FirstOrDefault(repo => SameRepository(repo.FullName, search));
+        if (match is null)
+            return;
+
+        e.Handled = true;
+        RepositoryPicker.SelectedItem = match;
+        RepositoryPicker.Text = match.FullName;
+        RepositoryPicker.IsDropDownOpen = false;
+        await RefreshRepositoryPreviewAsync();
+    }
+
+    private async void ClearRepositoryClicked(object? sender, RoutedEventArgs e)
     {
         ClearRepositorySelection();
         RepositoryPicker.Focus();
-        UpdateControls();
+        await RefreshRepositoryPreviewAsync();
     }
 
     private void ClearRepositorySelection()
@@ -261,6 +285,9 @@ public partial class MainWindow : Window
     {
         loadedAccount = null;
         githubToken = null;
+        profileRepository = null;
+        repositoryChoices = [];
+        ReplaceDefaults([]);
         RepositoryPicker.ItemsSource = null;
         ClearRepositorySelection();
         UpdateControls();
@@ -285,43 +312,6 @@ public partial class MainWindow : Window
         cellEditor = e.EditingElement as TextBox;
         cellEditor?.SelectAll();
         UpdateControls();
-    }
-
-    private void LabelGridPointerPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (e.Source is Visual visual
-            && visual.FindAncestorOfType<DataGridRow>(includeSelf: true)?.DataContext is LabelRow { CanEdit: false })
-        {
-            e.Handled = true;
-        }
-    }
-
-    private void LabelGridSelectionChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        if (PresetGrid.SelectedItem is not LabelRow { CanEdit: false } repositoryRow)
-            return;
-
-        var index = labels.IndexOf(repositoryRow);
-        var previous = e.RemovedItems.OfType<LabelRow>().FirstOrDefault(row => row.CanEdit);
-        var previousIndex = previous is null ? -1 : labels.IndexOf(previous);
-        if (previousIndex < 0 || index < 0)
-        {
-            PresetGrid.SelectedItem = null;
-            return;
-        }
-
-        // Let keyboard navigation pass through GitHub-only rows.
-        var step = index > previousIndex ? 1 : -1;
-        for (index += step; index >= 0 && index < labels.Count; index += step)
-        {
-            if (labels[index].CanEdit)
-            {
-                PresetGrid.SelectedItem = labels[index];
-                return;
-            }
-        }
-
-        PresetGrid.SelectedItem = previous;
     }
 
     private void LabelGridKeyDown(object? sender, KeyEventArgs e)
@@ -354,14 +344,14 @@ public partial class MainWindow : Window
 
     private void LabelCellEditEnding(object? sender, DataGridCellEditEndingEventArgs e)
     {
-        if (e.EditAction != DataGridEditAction.Commit || e.Row.DataContext is not LabelRow { PresetEntry: { } preset } label
+        if (e.EditAction != DataGridEditAction.Commit || e.Row.DataContext is not LabelRow { CanEdit: true } label
             || e.EditingElement is not TextBox textBox)
             return;
 
         var text = textBox.Text?.Trim() ?? "";
         var entry = e.Column == PresetGrid.Columns[1]
-            ? preset with { Name = text }
-            : preset with { Description = text };
+            ? label.Entry with { Name = text == label.Name ? text : LabelName.Format(text) }
+            : label.Entry with { Description = text };
 
         UpdateLabel(label, entry);
     }
@@ -380,7 +370,7 @@ public partial class MainWindow : Window
 
         if (newLabel is null)
         {
-            newLabel = new LabelRow(new LabelPresetEntry("", "808080"));
+            newLabel = new LabelRow(new LabelPresetEntry("", "808080", ""));
             presetRows.Add(newLabel);
             RefreshLabelGrid();
         }
@@ -438,11 +428,11 @@ public partial class MainWindow : Window
         if (sender is not Flyout { Content: ColorView view })
             return;
 
-        if (!cancelColorEdit && view.DataContext is LabelRow { PresetEntry: { } preset } label
+        if (!cancelColorEdit && view.DataContext is LabelRow { CanEdit: true } label
             && view.Color != label.Color)
         {
             var color = view.Color;
-            UpdateLabel(label, preset with { Color = $"{color.R:X2}{color.G:X2}{color.B:X2}" });
+            UpdateLabel(label, label.Entry with { Color = $"{color.R:x2}{color.G:x2}{color.B:x2}" });
         }
 
         view.RemoveHandler(KeyDownEvent, LabelColorKeyDown);
@@ -474,7 +464,7 @@ public partial class MainWindow : Window
 
     private void UpdateLabel(LabelRow label, LabelPresetEntry entry)
     {
-        if (entry == label.PresetEntry)
+        if (entry == label.Entry)
             return;
 
         label.Update(entry);
@@ -484,65 +474,118 @@ public partial class MainWindow : Window
         UpdateControls();
     }
 
-    private void SaveChangesClicked(object? sender, RoutedEventArgs e)
+    private async void CancelClicked(object? sender, RoutedEventArgs e)
     {
-        if (PresetGrid.CommitEdit())
-            TrySavePreset();
-    }
+        ResultText.Text = "";
+        if (SelectedRepository is not null)
+        {
+            ClearRepositorySelection();
+            await RefreshRepositoryPreviewAsync();
+            return;
+        }
 
-    private void UndoChangesClicked(object? sender, RoutedEventArgs e)
-    {
         PresetGrid.CancelEdit();
-        newLabel = null;
-        presetRows.Clear();
-        foreach (var label in startupPreset.Labels)
-            presetRows.Add(new LabelRow(label));
-
-        ResultText.Text = "Restored the preset from when the app opened.";
+        ReplaceDefaults(savedLabels);
         RefreshLabelGrid();
     }
 
-    private bool HasChangesComparedTo(LabelPreset preset) =>
-        !presetRows.Select(row => row.PresetEntry).SequenceEqual(preset.Labels);
-
-    private bool TrySavePreset()
+    private void ReplaceDefaults(List<LabelPresetEntry> defaults)
     {
-        var next = savedPreset with { Labels = presetRows.Select(row => row.PresetEntry!).ToArray() };
-        try
+        savedLabels = defaults;
+        newLabel = null;
+        presetRows.Clear();
+        foreach (var label in defaults)
+            presetRows.Add(new LabelRow(label) { SavedEntry = label });
+    }
+
+    private async void SaveChangesClicked(object? sender, RoutedEventArgs e)
+    {
+        if (profileRepository is not { } profile || githubToken is not { } token
+            || SelectedRepository is not null || !PresetGrid.CommitEdit())
+            return;
+
+        if (presetRows.Any(row => row.IsNew))
         {
-            presets.Save(next);
-            savedPreset = next;
-            ResultText.Text = "Label preset saved.";
-            UpdateControls();
-            return true;
+            ResultText.Text = "Enter a name for each label.";
+            return;
         }
-        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
+
+        if (presetRows.Select(row => row.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != presetRows.Count)
         {
-            ResultText.Text = $"Could not save the preset. {error.Message}";
-            return false;
+            ResultText.Text = "Each label needs a unique name.";
+            return;
         }
+
+        var retained = presetRows.Select(row => row.SavedEntry).ToHashSet();
+        var edits = presetRows.Select(row => new LabelChange(row.Entry, row.SavedEntry))
+            .Where(change => change.Operation != LabelOperation.Unchanged)
+            .Concat(savedLabels.Where(label => !retained.Contains(label)).Select(label => new LabelChange(null, label)));
+        var plan = LabelPlan.ForProfile(savedLabels, edits);
+        if (plan.Failure is { } failure)
+        {
+            ResultText.Text = failure;
+            return;
+        }
+
+        await WriteLabelsAsync(profile, plan, savedLabels, token, savingDefaults: true);
     }
 
     private async void ApplyClicked(object? sender, RoutedEventArgs e)
     {
         if (githubToken is not { } token || SelectedRepository is not { } repository
-            || repositoryLabels is not { } preview || previewFailure is not null
-            || !string.Equals(repository.FullName, previewRepositoryName, StringComparison.OrdinalIgnoreCase)
-            || !PresetGrid.CommitEdit() || !TrySavePreset())
+            || repositoryLabels is not { } preview || comparisonPlan is not { Failure: null } plan
+            || !SameRepository(repository.FullName, previewRepositoryName))
             return;
 
+        await WriteLabelsAsync(repository, plan, preview, token, savingDefaults: false);
+    }
+
+    private async Task WriteLabelsAsync(GitHubRepository repository, LabelPlan plan,
+        IReadOnlyList<LabelPresetEntry> preview, string token, bool savingDefaults)
+    {
         SetBusy(true);
         ApplyProgress.IsVisible = true;
-        ResultText.Text = $"Applying labels to {repository.FullName}…";
+        ResultText.Text = savingDefaults ? "Saving default labels…" : $"Applying labels to {repository.FullName}…";
         try
         {
-            var result = await repositories.ApplyAsync(repository, savedPreset, preview, token, lifetime.Token);
-            var changes = $"Added {result.Created}, updated {result.Updated}, deleted {result.Deleted}.";
-            ResultText.Text = result.Failure is null
-                ? $"{repository.FullName}: {changes}"
-                : $"{repository.FullName}: {changes} {result.Failure}";
-            if (result.Failure is null)
+            if (!savingDefaults && profileRepository is { } profile)
+            {
+                var currentDefaults = await repositories.ListLabelsAsync(profile, token, lifetime.Token);
+                if (!savedLabels.ToHashSet().SetEquals(currentDefaults))
+                {
+                    if (HasDefaultEdits)
+                    {
+                        ResultText.Text = "The profile labels changed on GitHub. Refresh GitHub before applying.";
+                    }
+                    else
+                    {
+                        ReplaceDefaults(currentDefaults);
+                        ResultText.Text = "The profile labels changed on GitHub. Review the refreshed comparison before applying.";
+                    }
+                    return;
+                }
+            }
+
+            var result = await repositories.ApplyAsync(repository, plan, preview, token, lifetime.Token);
+            if (savingDefaults)
+            {
+                foreach (var change in result.Completed)
+                {
+                    if (change.Current is { } current)
+                        savedLabels.Remove(current);
+                    if (change.Desired is { } desired)
+                    {
+                        savedLabels.Add(desired);
+                        presetRows.Single(row => row.Entry == desired).SavedEntry = desired;
+                    }
+                }
+            }
+            else if (result.Failure is null)
+            {
                 ClearRepositorySelection();
+            }
+
+            ResultText.Text = $"{repository.FullName}: {result.Summary} {result.Failure}".TrimEnd();
         }
         catch (HttpRequestException error)
         {
@@ -558,7 +601,7 @@ public partial class MainWindow : Window
         }
         catch (OperationCanceledException) when (!lifetime.IsCancellationRequested)
         {
-            ResultText.Text = "GitHub took too long to respond. You can retry Apply Labels.";
+            ResultText.Text = "GitHub took too long to respond.";
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
         {
@@ -570,6 +613,9 @@ public partial class MainWindow : Window
             await RefreshRepositoryPreviewAsync(force: true);
         }
     }
+
+    private bool HasDefaultEdits => presetRows.Count != savedLabels.Count
+        || presetRows.Any(row => row.Entry != row.SavedEntry);
 
     private void SetBusy(bool value)
     {
@@ -583,18 +629,21 @@ public partial class MainWindow : Window
         ConnectButton.IsEnabled = ready && !busy;
         SignOutButton.IsVisible = loadedAccount is not null;
         SignOutButton.IsEnabled = ConnectButton.IsEnabled;
-        RepositoryPicker.IsEnabled = ready && !busy && githubToken is not null;
+        var comparing = SelectedRepository is not null;
+        RepositoryPicker.IsEnabled = ready && !busy && profileRepository is not null;
         ClearRepositoryButton.IsEnabled = RepositoryPicker.IsEnabled
-            && (RepositoryPicker.SelectedItem is not null || !string.IsNullOrEmpty(RepositoryPicker.Text));
-        PresetGrid.IsEnabled = ready && !busy && presetLoaded;
+            && (comparing || !string.IsNullOrEmpty(RepositoryPicker.Text));
+        PresetGrid.IsEnabled = ready && !busy && profileRepository is not null;
+        PresetGrid.IsReadOnly = comparing;
+        PresetGrid.Columns[3].IsVisible = comparing;
+        PresetGrid.Columns[4].IsVisible = !comparing;
+        AddLabelButton.IsVisible = SaveChangesButton.IsVisible = !comparing;
         AddLabelButton.IsEnabled = PresetGrid.IsEnabled;
-        SaveChangesButton.IsEnabled = PresetGrid.IsEnabled
-            && (cellEditor is not null || HasChangesComparedTo(savedPreset));
-        UndoChangesButton.IsEnabled = PresetGrid.IsEnabled
-            && (cellEditor is not null || HasChangesComparedTo(startupPreset));
-        ApplyButton.IsEnabled = ready && !busy && presetLoaded && githubToken is not null
-            && repositoryLabels is not null && previewFailure is null
-            && string.Equals(SelectedRepository?.FullName, previewRepositoryName, StringComparison.OrdinalIgnoreCase);
+        SaveChangesButton.IsEnabled = PresetGrid.IsEnabled && (cellEditor is not null || HasDefaultEdits);
+        CancelButton.IsEnabled = PresetGrid.IsEnabled && (comparing || cellEditor is not null || HasDefaultEdits);
+        ApplyButton.IsVisible = comparing;
+        ApplyButton.IsEnabled = PresetGrid.IsEnabled && comparisonPlan is { Failure: null }
+            && SameRepository(SelectedRepository?.FullName, previewRepositoryName);
+        GridHeading.Text = comparing ? $"Compare with {SelectedRepository?.FullName}" : "Default labels";
     }
-
 }

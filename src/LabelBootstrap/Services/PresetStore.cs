@@ -3,6 +3,7 @@ using LabelBootstrap.Models;
 
 namespace LabelBootstrap.Services;
 
+[Obsolete("Default labels are managed in the GitHub profile repository.")]
 internal sealed class PresetStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)

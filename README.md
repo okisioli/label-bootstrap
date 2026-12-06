@@ -1,12 +1,12 @@
 # Label Bootstrap
 
-Label Bootstrap is an Avalonia desktop app for applying a reusable GitHub label preset to a repository.
+Label Bootstrap is an Avalonia desktop app for managing reusable GitHub labels and applying them to other repositories.
 
-Install the .NET 10 SDK and GitHub CLI, then run `./start.ps1` from the checkout. The app can reuse your existing GitHub CLI session or start browser sign-in. Use **Save changes** to write grid edits to the local preset, or **Undo changes** to restore the grid to its state when the app opened.
+Install the .NET 10 SDK and GitHub CLI, then run `./start.ps1` from the checkout. The app can reuse your existing GitHub CLI session or start browser sign-in.
 
-Select a repository to see its labels alongside the preset in alphabetical order. The **Operation** column previews which labels Apply will add, remove, modify, or leave unchanged. Clear the repository to return to the preset and keep your edits.
+Default labels load from your GitHub profile repository (`username/username`). The repository must exist and be writable. In **Default labels**, add or remove labels and edit their names, colors, and descriptions. Select **Save changes** to write the edits to your profile repository. Local JSON preset storage is deprecated.
 
-**Apply Labels** saves the preset and makes the selected repository's labels match it. It deletes labels that are absent from the preset, removing them from issues and pull requests that use them. If GitHub's labels changed since the preview loaded, review the refreshed preview and apply again.
+Search for a writable repository and select it or enter its full `owner/repo` name and press Enter. The read-only comparison uses the saved profile labels and shows which target labels will be added, modified, removed, or left unchanged. **Apply Labels** updates the target and returns to your defaults. **Cancel** clears the search and returns to your defaults.
 
 Build with `dotnet build src/LabelBootstrap/LabelBootstrap.csproj -m:1`.
 To relaunch an existing build, run `./start.ps1 -NoBuild`.

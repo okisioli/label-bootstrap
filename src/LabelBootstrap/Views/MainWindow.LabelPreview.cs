@@ -11,7 +11,7 @@ public partial class MainWindow
     private string? previewRepositoryName;
     private IReadOnlyList<LabelPresetEntry>? repositoryLabels;
     private string? previewLoadMessage;
-    private string? previewFailure;
+    private LabelPlan? comparisonPlan;
 
     private async Task RefreshRepositoryPreviewAsync(bool force = false)
     {
@@ -30,6 +30,7 @@ public partial class MainWindow
         previewRepositoryName = repository?.FullName;
         repositoryLabels = null;
         previewLoadMessage = null;
+        comparisonPlan = null;
 
         if (repository is null || githubToken is not { } token)
         {
@@ -88,38 +89,16 @@ public partial class MainWindow
             return;
         }
 
-        var plan = repositoryLabels is null ? null : LabelPlan.Create(
-            savedPreset with { Labels = presetRows.Where(row => !row.IsNew).Select(row => row.PresetEntry!).ToArray() },
-            repositoryLabels);
-        previewFailure = plan?.Failure;
-        PreviewStatus.Text = previewLoadMessage ?? previewFailure;
+        comparisonPlan = repositoryLabels is null ? null : LabelPlan.Create(savedLabels, repositoryLabels);
+        PreviewStatus.Text = previewLoadMessage ?? comparisonPlan?.Failure;
         PreviewStatus.IsVisible = PreviewStatus.Text is not null;
 
-        var planIndex = 0;
-        foreach (var row in presetRows)
-        {
-            var change = plan is { Failure: null } && !row.IsNew ? plan.Changes[planIndex++] : null;
-            row.SetPreview(change?.Current, change?.Operation);
-        }
-
-        var visible = new List<LabelRow>(presetRows);
-        if (repositoryLabels is not null)
-        {
-            var existingRows = labels.Where(row => !row.CanEdit).ToLookup(row => row.RepositoryEntry);
-            var repositoryOnly = plan is { Failure: null }
-                ? plan.Changes.Skip(planIndex).Select(change => change.Current!)
-                : repositoryLabels;
-            foreach (var entry in repositoryOnly.Distinct())
-            {
-                var row = existingRows[entry].FirstOrDefault() ?? new LabelRow(entry, fromRepository: true);
-                row.SetPreview(entry, previewFailure is null ? LabelOperation.Remove : null);
-                visible.Add(row);
-            }
-
-            visible = visible.OrderBy(row => row.IsNew)
-                .ThenBy(row => row.DisplayName, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(row => row.DisplayName, StringComparer.Ordinal).ToList();
-        }
+        var visible = SelectedRepository is null
+            ? presetRows.OrderBy(row => row.IsNew).ThenBy(row => row.Name, StringComparer.OrdinalIgnoreCase).ToList()
+            : (comparisonPlan?.Changes ?? [])
+                .Select(change => new LabelRow(change.Desired ?? change.Current!, canEdit: false, change.Operation))
+                .OrderBy(row => row.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
 
         var selected = PresetGrid.SelectedItem as LabelRow;
         var visibleRows = visible.ToHashSet();
