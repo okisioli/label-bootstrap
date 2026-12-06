@@ -6,6 +6,19 @@
         xmlns:vm="using:LabelBootstrap.ViewModels"
         x:Class="LabelBootstrap.Views.MainWindow"
         Title="Label Bootstrap" Width="870" Height="610" MinWidth="690" MinHeight="460">
+  <Window.Styles>
+    <Style Selector="Button#ApplyButton.confirm-apply /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#B4232D" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button#ApplyButton.confirm-apply:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#A01F29" />
+    </Style>
+    <Style Selector="Button#ApplyButton.confirm-apply:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#861922" />
+    </Style>
+  </Window.Styles>
   <Grid RowDefinitions="Auto,*,Auto" Margin="26" RowSpacing="16">
     <StackPanel Spacing="8">
       <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10">
