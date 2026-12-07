@@ -185,11 +185,23 @@
               </DataGridTemplateColumn.CellEditingTemplate>
             </DataGridTemplateColumn>
 
-            <DataGridTemplateColumn Header="Operation" Width="105" IsReadOnly="True">
+            <DataGridTemplateColumn Header="Operation" Width="130" IsReadOnly="True">
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate x:DataType="vm:LabelRow" x:CompileBindings="True">
-                  <TextBlock Margin="8,0" VerticalAlignment="Center" FontWeight="Bold"
-                             Text="{Binding Operation}" Foreground="{Binding OperationBrush}" />
+                  <Panel>
+                    <ComboBox Margin="8,4" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                              IsVisible="{Binding HasOperationChoices}"
+                              AutomationProperties.Name="{Binding Name, StringFormat='Operation for {0}'}"
+                              ItemsSource="{Binding OperationChoices}" SelectedItem="{Binding SelectedOperation, Mode=TwoWay}">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:LabelOperationChoice">
+                          <TextBlock Text="{Binding Name}" Foreground="{Binding Brush}" FontWeight="Bold" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Margin="8,0" VerticalAlignment="Center" FontWeight="Bold" Text="Unchanged"
+                               IsVisible="{Binding !HasOperationChoices}" Foreground="{Binding UnchangedOperationBrush}" />
+                  </Panel>
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>

@@ -552,22 +552,44 @@ public partial class MainWindow : Window
     private async void ApplyClicked(object? sender, RoutedEventArgs e)
     {
         if (!ApplyButton.IsEnabled || githubToken is not { } token || SelectedRepository is not { } repository
-            || repositoryLabels is not { } preview || comparisonPlan is not { Failure: null } plan
+            || repositoryLabels is not { } preview || comparisonPlan is not { Failure: null }
             || !SameRepository(repository.FullName, previewRepositoryName))
             return;
 
-        if (!ReferenceEquals(pendingApplyPlan, plan))
+        if (pendingApplyPlan is not { } plan)
         {
-            pendingApplyPlan = plan;
+            var selected = comparisonRows.Where(row => row.SelectedOperation is { AppliesChange: true })
+                .Select(row => row.Change!).ToHashSet();
+            var changes = comparisonPlan.Changes.Where(selected.Contains).ToArray();
+            pendingApplyPlan = new LabelPlan(changes);
             ApplyButton.Classes.Add("confirm-apply");
             ApplyButton.Content = "Confirm Apply";
-            ResultText.Text = plan.Changes.Any(change => change.Operation == LabelOperation.Remove)
-                ? $"Deleting labels from {repository.FullName} also removes them from its issues and pull requests. Click Confirm Apply to continue."
-                : $"Click Confirm Apply to update labels on {repository.FullName}.";
+            var add = changes.Count(change => change.Operation == LabelOperation.Add);
+            var modify = changes.Count(change => change.Operation == LabelOperation.Modify);
+            var remove = changes.Count(change => change.Operation == LabelOperation.Remove);
+            ResultText.Text = $"{repository.FullName} — Add {add}, modify {modify}, remove {remove}."
+                + (remove > 0 ? " Removing labels also removes them from issues and pull requests." : "");
             return;
         }
 
         await WriteLabelsAsync(repository, plan, preview, token, savingDefaults: false);
+    }
+
+    private void ComparisonOperationChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(LabelRow.SelectedOperation))
+            ResetApplyConfirmation();
+    }
+
+    private void ResetApplyConfirmation()
+    {
+        if (pendingApplyPlan is null)
+            return;
+
+        pendingApplyPlan = null;
+        ApplyButton.Classes.Remove("confirm-apply");
+        ApplyButton.Content = "Apply Labels";
+        ResultText.Text = "";
     }
 
     private async Task WriteLabelsAsync(GitHubRepository repository, LabelPlan plan,
@@ -678,13 +700,8 @@ public partial class MainWindow : Window
         ApplyButton.IsVisible = comparing;
         ApplyButton.IsEnabled = PresetGrid.IsEnabled && comparisonPlan is { Failure: null }
             && SameRepository(SelectedRepository?.FullName, previewRepositoryName);
-        if (pendingApplyPlan is not null && (!ApplyButton.IsEnabled || !ReferenceEquals(pendingApplyPlan, comparisonPlan)))
-        {
-            pendingApplyPlan = null;
-            ApplyButton.Classes.Remove("confirm-apply");
-            ApplyButton.Content = "Apply Labels";
-            ResultText.Text = "";
-        }
+        if (!ApplyButton.IsEnabled)
+            ResetApplyConfirmation();
         GridHeading.Text = comparing ? "Label comparison" : "Default labels";
     }
 }

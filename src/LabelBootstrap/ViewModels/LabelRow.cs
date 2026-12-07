@@ -5,6 +5,8 @@ using LabelBootstrap.Models;
 
 namespace LabelBootstrap.ViewModels;
 
+public sealed record LabelOperationChoice(string Name, IBrush Brush, bool AppliesChange);
+
 public sealed class LabelRow : ObservableObject
 {
     private static readonly IBrush AddBrush = new SolidColorBrush(Color.Parse("#008F45"));
@@ -12,18 +14,32 @@ public sealed class LabelRow : ObservableObject
     private static readonly IBrush ModifyBrush = new SolidColorBrush(Color.Parse("#9C7900"));
     private static readonly IBrush UnchangedBrush = new SolidColorBrush(Color.Parse("#7E7E7E"));
 
-    private readonly LabelOperation? operation;
-
     private LabelPresetEntry entry;
+    private LabelOperationChoice? selectedOperation;
 
-    internal LabelRow(LabelPresetEntry entry, bool canEdit = true, LabelOperation? operation = null)
+    internal LabelRow(LabelPresetEntry entry)
     {
         this.entry = entry;
-        this.operation = operation;
-        CanEdit = canEdit;
+        CanEdit = true;
+    }
+
+    internal LabelRow(LabelChange change, bool useProposedOperation = true)
+    {
+        entry = change.Desired ?? change.Current!;
+        Change = change;
+        OperationChoices = change.Operation switch
+        {
+            LabelOperation.Add => [new("Add", AddBrush, true), new("Skip", UnchangedBrush, false)],
+            LabelOperation.Remove => [new("Remove", RemoveBrush, true), new("Keep", UnchangedBrush, false)],
+            LabelOperation.Modify => [new("Modify", ModifyBrush, true), new("Keep", UnchangedBrush, false)],
+            _ => []
+        };
+        if (HasOperationChoices)
+            selectedOperation = OperationChoices[useProposedOperation ? 0 : 1];
     }
 
     internal LabelPresetEntry Entry => entry;
+    internal LabelChange? Change { get; }
     internal LabelPresetEntry? SavedEntry { get; set; }
     internal bool IsNew => string.IsNullOrEmpty(Name);
 
@@ -44,15 +60,18 @@ public sealed class LabelRow : ObservableObject
     }
 
     public string Hex => $"#{Entry.Color.ToUpperInvariant()}";
-    public string? Operation => operation?.ToString();
-    public IBrush OperationBrush => operation switch
+    public IBrush UnchangedOperationBrush => UnchangedBrush;
+    public IReadOnlyList<LabelOperationChoice> OperationChoices { get; } = [];
+    public bool HasOperationChoices => OperationChoices.Count > 0;
+    public LabelOperationChoice? SelectedOperation
     {
-        LabelOperation.Add => AddBrush,
-        LabelOperation.Remove => RemoveBrush,
-        LabelOperation.Modify => ModifyBrush,
-        LabelOperation.Unchanged => UnchangedBrush,
-        _ => Brushes.Transparent
-    };
+        get => selectedOperation;
+        set
+        {
+            if (value is not null && OperationChoices.Contains(value))
+                SetProperty(ref selectedOperation, value);
+        }
+    }
 
     private static double Linearize(byte channel)
     {
