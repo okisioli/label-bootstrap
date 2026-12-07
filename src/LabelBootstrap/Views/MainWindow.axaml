@@ -5,8 +5,30 @@
         xmlns:models="using:LabelBootstrap.Models"
         xmlns:vm="using:LabelBootstrap.ViewModels"
         x:Class="LabelBootstrap.Views.MainWindow"
-        Title="Label Bootstrap" Width="870" Height="610" MinWidth="690" MinHeight="460">
+        Title="Label Bootstrap" Width="870" Height="610" MinWidth="690" MinHeight="460"
+        Background="Transparent" TransparencyBackgroundFallback="{DynamicResource WindowSurfaceBrush}"
+        TransparencyLevelHint="{OnPlatform Default=None, Windows='AcrylicBlur, None', macOS='AcrylicBlur, None', Linux='Blur, None'}">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="WindowSurfaceBrush" Color="#F7F7F7" />
+          <SolidColorBrush x:Key="WindowBackdropTint" Color="#D9F7F7F7" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="WindowSurfaceBrush" Color="#202020" />
+          <SolidColorBrush x:Key="WindowBackdropTint" Color="#D9202020" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Window.Resources>
   <Window.Styles>
+    <Style Selector="Border#BackdropSurface">
+      <Setter Property="Background" Value="{DynamicResource WindowSurfaceBrush}" />
+    </Style>
+    <Style Selector="Border#BackdropSurface.blurred">
+      <Setter Property="Background" Value="{DynamicResource WindowBackdropTint}" />
+    </Style>
     <Style Selector="Button#ApplyButton.confirm-apply /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="#B4232D" />
       <Setter Property="BorderBrush" Value="Transparent" />
@@ -19,18 +41,21 @@
       <Setter Property="Background" Value="#861922" />
     </Style>
   </Window.Styles>
+  <Border x:Name="BackdropSurface">
   <Grid RowDefinitions="Auto,*,Auto" Margin="26" RowSpacing="16">
     <StackPanel Spacing="8">
-      <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10">
-        <Button x:Name="ConnectButton" Content="Sign in to GitHub" Click="ConnectClicked"
-                VerticalAlignment="Stretch" />
-        <Button x:Name="SignOutButton" Grid.Column="1" Content="Sign out" Click="SignOutClicked"
-                VerticalAlignment="Stretch" IsVisible="False" />
-        <AutoCompleteBox x:Name="RepositoryPicker" Grid.Column="2" PlaceholderText="Search repositories"
-                         AutomationProperties.Name="Search repositories"
+      <Grid x:Name="ConnectionActions" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" IsVisible="False">
+        <TextBlock x:Name="AccountText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+        <Button Grid.Column="1" x:Name="RefreshGitHubButton" Content="Refresh GitHub" Click="ConnectClicked" />
+        <Button Grid.Column="2" x:Name="SignOutButton" Content="Disconnect GitHub" Click="SignOutClicked" />
+      </Grid>
+      <StackPanel x:Name="RepositoryTarget" Spacing="6" IsVisible="False">
+        <TextBlock Text="Apply your saved default labels to" FontWeight="SemiBold" />
+        <AutoCompleteBox x:Name="RepositoryPicker" PlaceholderText="Search for a target repository"
+                         AutomationProperties.Name="Search for a target repository"
                          FilterMode="ContainsOrdinal" MinimumPrefixLength="1" IsTextCompletionEnabled="False"
                          ValueMemberBinding="{ReflectionBinding FullName}"
-                         TextChanged="RepositoryChanged" SelectionChanged="RepositoryChanged">
+                         SelectionChanged="RepositoryChanged">
           <i:Interaction.Behaviors>
             <behaviors:ClearTextOnEscapeBehavior SelectAllFirst="True" />
           </i:Interaction.Behaviors>
@@ -40,11 +65,16 @@
             </DataTemplate>
           </AutoCompleteBox.ItemTemplate>
         </AutoCompleteBox>
-        <Button x:Name="ClearRepositoryButton" Grid.Column="3" Content="×"
-                AutomationProperties.Name="Clear repository search and selection"
-                VerticalAlignment="Stretch" Click="ClearRepositoryClicked" />
-      </Grid>
-      <TextBlock x:Name="ConnectionText" TextWrapping="Wrap" />
+        <Border x:Name="RepositoryChip" HorizontalAlignment="Left" CornerRadius="16"
+                Background="{DynamicResource SystemControlBackgroundBaseLowBrush}" IsVisible="False">
+          <StackPanel Orientation="Horizontal" Spacing="8" Margin="12,3,4,3">
+            <TextBlock x:Name="TargetRepositoryText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            <Button x:Name="ClearRepositoryButton" Content="×" CornerRadius="12"
+                    AutomationProperties.Name="Clear target repository" Click="ClearRepositoryClicked" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+      <TextBlock x:Name="ConnectionText" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
       <TextBlock x:Name="ConnectionError" Foreground="#D94B57" TextWrapping="Wrap" IsVisible="False" />
       <TextBlock x:Name="PreviewStatus" TextWrapping="Wrap" IsVisible="False"
                  AutomationProperties.LiveSetting="Polite" />
@@ -57,7 +87,12 @@
       </StackPanel>
     </StackPanel>
 
-    <Border Grid.Row="1" BorderThickness="1" CornerRadius="8" Padding="16"
+    <Button x:Name="ConnectButton" Grid.Row="1" Content="Connect to GitHub" Classes="accent"
+            HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24,12"
+            Click="ConnectClicked" />
+
+    <Border x:Name="LabelWorkspace" Grid.Row="1" BorderThickness="1" CornerRadius="8" Padding="16" IsVisible="False"
+            Background="{DynamicResource WindowSurfaceBrush}"
             BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
       <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
@@ -174,11 +209,23 @@
               </DataGridTemplateColumn.CellEditingTemplate>
             </DataGridTemplateColumn>
 
-            <DataGridTemplateColumn Header="Operation" Width="105" IsReadOnly="True">
+            <DataGridTemplateColumn Header="Operation" Width="130" IsReadOnly="True">
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate x:DataType="vm:LabelRow" x:CompileBindings="True">
-                  <TextBlock Margin="8,0" VerticalAlignment="Center" FontWeight="Bold"
-                             Text="{Binding Operation}" Foreground="{Binding OperationBrush}" />
+                  <Panel>
+                    <ComboBox Margin="8,4" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                              IsVisible="{Binding HasOperationChoices}"
+                              AutomationProperties.Name="{Binding Name, StringFormat='Operation for {0}'}"
+                              ItemsSource="{Binding OperationChoices}" SelectedItem="{Binding SelectedOperation, Mode=TwoWay}">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:LabelOperationChoice">
+                          <TextBlock Text="{Binding Name}" Foreground="{Binding Brush}" FontWeight="Bold" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Margin="8,0" VerticalAlignment="Center" FontWeight="Bold" Text="Unchanged"
+                               IsVisible="{Binding !HasOperationChoices}" Foreground="{Binding UnchangedOperationBrush}" />
+                  </Panel>
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
@@ -197,7 +244,7 @@
       </Grid>
     </Border>
 
-    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+    <Grid x:Name="WorkspaceActions" Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="12" IsVisible="False">
       <TextBlock x:Name="ResultText" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
         <Button x:Name="AddLabelButton" Content="Add label" Click="AddLabelClicked" />
@@ -208,4 +255,5 @@
       </StackPanel>
     </Grid>
   </Grid>
+  </Border>
 </Window>

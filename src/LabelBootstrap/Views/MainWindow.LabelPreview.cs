@@ -10,6 +10,7 @@ public partial class MainWindow
     private CancellationTokenSource? previewRequest;
     private string? previewRepositoryName;
     private IReadOnlyList<LabelPresetEntry>? repositoryLabels;
+    private LabelRow[] comparisonRows = [];
     private string? previewLoadMessage;
     private LabelPlan? comparisonPlan;
 
@@ -19,18 +20,24 @@ public partial class MainWindow
             return;
 
         var repository = SelectedRepository;
-        if (!force && string.Equals(repository?.FullName, previewRepositoryName, StringComparison.OrdinalIgnoreCase))
+        var sameTarget = SameRepository(repository?.FullName, previewRepositoryName);
+        if (!force && sameTarget)
         {
             UpdateControls();
             return;
         }
 
+        var suppressed = sameTarget
+            ? comparisonRows.Where(row => row.SelectedOperation is { AppliesChange: false })
+                .Select(row => (row.Change!.Desired, row.Change.Current)).ToHashSet()
+            : [];
         previewRequest?.Cancel();
         previewRequest = null;
         previewRepositoryName = repository?.FullName;
         repositoryLabels = null;
         previewLoadMessage = null;
         comparisonPlan = null;
+        comparisonRows = [];
 
         if (repository is null || githubToken is not { } token)
         {
@@ -76,7 +83,17 @@ public partial class MainWindow
 
         previewRequest = null;
         repositoryLabels = loadedLabels;
-        previewLoadMessage = failure is null ? null : $"{failure} Reselect the repository to retry the preview.";
+        previewLoadMessage = failure is null ? null : $"{failure} Clear and reselect the repository to retry the preview.";
+        if (loadedLabels is not null)
+        {
+            comparisonPlan = LabelPlan.Create(savedLabels, loadedLabels);
+            comparisonRows = comparisonPlan.Changes
+                .Select(change => new LabelRow(change, !suppressed.Contains((change.Desired, change.Current))))
+                .OrderBy(row => row.Name, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            foreach (var row in comparisonRows)
+                row.PropertyChanged += ComparisonOperationChanged;
+        }
         RefreshLabelGrid();
     }
 
@@ -89,16 +106,12 @@ public partial class MainWindow
             return;
         }
 
-        comparisonPlan = repositoryLabels is null ? null : LabelPlan.Create(savedLabels, repositoryLabels);
         PreviewStatus.Text = previewLoadMessage ?? comparisonPlan?.Failure;
         PreviewStatus.IsVisible = PreviewStatus.Text is not null;
 
         var visible = SelectedRepository is null
             ? presetRows.OrderBy(row => row.IsNew).ThenBy(row => row.Name, StringComparer.OrdinalIgnoreCase).ToList()
-            : (comparisonPlan?.Changes ?? [])
-                .Select(change => new LabelRow(change.Desired ?? change.Current!, canEdit: false, change.Operation))
-                .OrderBy(row => row.Name, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            : comparisonRows.ToList();
 
         var selected = PresetGrid.SelectedItem as LabelRow;
         var visibleRows = visible.ToHashSet();
