@@ -5,8 +5,30 @@
         xmlns:models="using:LabelBootstrap.Models"
         xmlns:vm="using:LabelBootstrap.ViewModels"
         x:Class="LabelBootstrap.Views.MainWindow"
-        Title="Label Bootstrap" Width="870" Height="610" MinWidth="690" MinHeight="460">
+        Title="Label Bootstrap" Width="870" Height="610" MinWidth="690" MinHeight="460"
+        Background="Transparent" TransparencyBackgroundFallback="{DynamicResource WindowSurfaceBrush}"
+        TransparencyLevelHint="{OnPlatform Default=None, Windows='AcrylicBlur, None', macOS='AcrylicBlur, None', Linux='Blur, None'}">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="WindowSurfaceBrush" Color="#F7F7F7" />
+          <SolidColorBrush x:Key="WindowBackdropTint" Color="#D9F7F7F7" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="WindowSurfaceBrush" Color="#202020" />
+          <SolidColorBrush x:Key="WindowBackdropTint" Color="#D9202020" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Window.Resources>
   <Window.Styles>
+    <Style Selector="Border#BackdropSurface">
+      <Setter Property="Background" Value="{DynamicResource WindowSurfaceBrush}" />
+    </Style>
+    <Style Selector="Border#BackdropSurface.blurred">
+      <Setter Property="Background" Value="{DynamicResource WindowBackdropTint}" />
+    </Style>
     <Style Selector="Button#ApplyButton.confirm-apply /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="#B4232D" />
       <Setter Property="BorderBrush" Value="Transparent" />
@@ -19,6 +41,7 @@
       <Setter Property="Background" Value="#861922" />
     </Style>
   </Window.Styles>
+  <Border x:Name="BackdropSurface">
   <Grid RowDefinitions="Auto,*,Auto" Margin="26" RowSpacing="16">
     <StackPanel Spacing="8">
       <Grid x:Name="ConnectionActions" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" IsVisible="False">
@@ -69,6 +92,7 @@
             Click="ConnectClicked" />
 
     <Border x:Name="LabelWorkspace" Grid.Row="1" BorderThickness="1" CornerRadius="8" Padding="16" IsVisible="False"
+            Background="{DynamicResource WindowSurfaceBrush}"
             BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
       <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
@@ -231,4 +255,5 @@
       </StackPanel>
     </Grid>
   </Grid>
+  </Border>
 </Window>

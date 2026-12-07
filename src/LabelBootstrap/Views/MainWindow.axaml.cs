@@ -49,6 +49,7 @@ public partial class MainWindow : Window
         this.repositories = repositories;
         this.connectionPreference = connectionPreference;
         InitializeComponent();
+        ConfigureBackdrop();
         PresetGrid.ItemsSource = labels;
         PresetGrid.AddHandler(KeyDownEvent, LabelGridKeyDown, RoutingStrategies.Tunnel);
         RepositoryPicker.AddHandler(KeyDownEvent, RepositoryPickerKeyDown, RoutingStrategies.Tunnel);
