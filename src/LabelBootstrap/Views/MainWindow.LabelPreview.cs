@@ -76,7 +76,7 @@ public partial class MainWindow
 
         previewRequest = null;
         repositoryLabels = loadedLabels;
-        previewLoadMessage = failure is null ? null : $"{failure} Reselect the repository to retry the preview.";
+        previewLoadMessage = failure is null ? null : $"{failure} Clear and reselect the repository to retry the preview.";
         RefreshLabelGrid();
     }
 

@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     private readonly List<LabelRow> presetRows = [];
 
     private GitHubRepository? profileRepository;
+    private GitHubRepository? selectedRepository;
     private List<LabelPresetEntry> savedLabels = [];
     private GitHubRepository[] repositoryChoices = [];
     private CancellationTokenSource? signInCancellation;
@@ -94,7 +95,7 @@ public partial class MainWindow : Window
             if (account is null)
             {
                 ClearConnection();
-                ConnectionText.Text = "Sign in to find repositories.";
+                ConnectionText.Text = "";
                 return;
             }
 
@@ -129,7 +130,8 @@ public partial class MainWindow : Window
             repositoryChoices = choices.Where(repo => !SameRepository(repo.FullName, profileName)).ToArray();
             ClearRepositorySelection();
             RepositoryPicker.ItemsSource = repositoryChoices;
-            ConnectionText.Text = $"Signed in as @{account}.";
+            AccountText.Text = $"Connected as @{account}";
+            ConnectionText.Text = "";
             if (profile is null)
                 ReportConnectionError($"A writable GitHub profile repository ({profileName}) is required. Refresh GitHub after it becomes available.");
         }
@@ -167,7 +169,7 @@ public partial class MainWindow : Window
         }
         catch (OperationCanceledException) when (!lifetime.IsCancellationRequested)
         {
-            ConnectionText.Text = loadedAccount is { } account ? $"Signed in as @{account}." : "Sign-in stopped.";
+            ConnectionText.Text = loadedAccount is not null ? "" : "Sign-in stopped.";
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
         {
@@ -233,11 +235,7 @@ public partial class MainWindow : Window
         await RefreshRepositoryPreviewAsync(force: true);
     }
 
-    private GitHubRepository? SelectedRepository =>
-        RepositoryPicker.SelectedItem is GitHubRepository repository
-        && SameRepository(RepositoryPicker.Text, repository.FullName)
-            ? repository
-            : null;
+    private GitHubRepository? SelectedRepository => selectedRepository;
 
     private static bool SameRepository(string? first, string? second) =>
         string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
@@ -256,30 +254,49 @@ public partial class MainWindow : Window
             return;
 
         e.Handled = true;
-        RepositoryPicker.SelectedItem = match;
-        RepositoryPicker.Text = match.FullName;
-        RepositoryPicker.IsDropDownOpen = false;
-        await RefreshRepositoryPreviewAsync();
+        await SelectRepositoryAsync(match);
     }
 
     private async void ClearRepositoryClicked(object? sender, RoutedEventArgs e)
     {
         ClearRepositorySelection();
-        RepositoryPicker.Focus();
         await RefreshRepositoryPreviewAsync();
+        RepositoryPicker.Focus();
     }
 
     private void ClearRepositorySelection()
     {
+        selectedRepository = null;
         RepositoryPicker.IsDropDownOpen = false;
         RepositoryPicker.SelectedItem = null;
         RepositoryPicker.Text = "";
     }
 
-    private async void RepositoryChanged(object? sender, RoutedEventArgs e)
+    private void RepositoryChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (ready && !busy)
-            await RefreshRepositoryPreviewAsync();
+        if (RepositoryPicker.SelectedItem is not GitHubRepository repository)
+            return;
+
+        // Let AutoCompleteBox finish committing its text and closing the dropdown first.
+        Dispatcher.UIThread.Post(async () =>
+        {
+            if (ReferenceEquals(RepositoryPicker.SelectedItem, repository)
+                && SameRepository(RepositoryPicker.Text, repository.FullName))
+                await SelectRepositoryAsync(repository);
+        });
+    }
+
+    private async Task SelectRepositoryAsync(GitHubRepository repository)
+    {
+        if (!ready || busy || profileRepository is null || SelectedRepository is not null)
+            return;
+
+        selectedRepository = repository;
+        ResultText.Text = "";
+        RepositoryPicker.IsDropDownOpen = false;
+        var refresh = RefreshRepositoryPreviewAsync();
+        ClearRepositoryButton.Focus();
+        await refresh;
     }
 
     private void ClearConnection()
@@ -482,6 +499,7 @@ public partial class MainWindow : Window
         {
             ClearRepositorySelection();
             await RefreshRepositoryPreviewAsync();
+            RepositoryPicker.Focus();
             return;
         }
 
@@ -623,6 +641,8 @@ public partial class MainWindow : Window
             ApplyProgress.IsVisible = false;
             SetBusy(false);
             await RefreshRepositoryPreviewAsync(force: true);
+            if (!savingDefaults && SelectedRepository is null)
+                RepositoryPicker.Focus();
         }
     }
 
@@ -637,14 +657,16 @@ public partial class MainWindow : Window
 
     private void UpdateControls()
     {
-        ConnectButton.Content = loadedAccount is null ? "Sign in to GitHub" : "Refresh GitHub";
-        ConnectButton.IsEnabled = ready && !busy;
-        SignOutButton.IsVisible = loadedAccount is not null;
-        SignOutButton.IsEnabled = ConnectButton.IsEnabled;
+        var connected = loadedAccount is not null;
+        ConnectButton.IsVisible = !connected;
+        ConnectionActions.IsVisible = RepositoryTarget.IsVisible = LabelWorkspace.IsVisible = WorkspaceActions.IsVisible = connected;
+        ConnectButton.IsEnabled = RefreshGitHubButton.IsEnabled = SignOutButton.IsEnabled = ready && !busy;
         var comparing = SelectedRepository is not null;
+        RepositoryPicker.IsVisible = !comparing;
+        RepositoryChip.IsVisible = comparing;
+        TargetRepositoryText.Text = SelectedRepository?.FullName;
         RepositoryPicker.IsEnabled = ready && !busy && profileRepository is not null;
-        ClearRepositoryButton.IsEnabled = RepositoryPicker.IsEnabled
-            && (comparing || !string.IsNullOrEmpty(RepositoryPicker.Text));
+        ClearRepositoryButton.IsEnabled = ready && !busy && comparing;
         PresetGrid.IsEnabled = ready && !busy && profileRepository is not null;
         PresetGrid.IsReadOnly = comparing;
         PresetGrid.Columns[3].IsVisible = comparing;
@@ -663,6 +685,6 @@ public partial class MainWindow : Window
             ApplyButton.Content = "Apply Labels";
             ResultText.Text = "";
         }
-        GridHeading.Text = comparing ? $"Compare with {SelectedRepository?.FullName}" : "Default labels";
+        GridHeading.Text = comparing ? "Label comparison" : "Default labels";
     }
 }
