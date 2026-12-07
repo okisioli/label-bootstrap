@@ -1,7 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Platform;
+using Avalonia.VisualTree;
 using Microsoft.Win32;
-using System.Runtime.Versioning;
 
 namespace LabelBootstrap.Views;
 
@@ -31,11 +31,13 @@ public partial class MainWindow
             || level == WindowTransparencyLevel.AcrylicBlur);
     }
 
-    [SupportedOSPlatform("windows")]
     private void UpdateWindowsBackdrop(IReadOnlyList<WindowTransparencyLevel> nativeLevels)
     {
+        if (!OperatingSystem.IsWindows())
+            return;
+
         const string appearanceKey = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
-        var suppressTransparency = PlatformSettings?.GetColorValues().ContrastPreference == ColorContrastPreference.High
+        var suppressTransparency = this.GetPlatformSettings()?.GetColorValues().ContrastPreference == ColorContrastPreference.High
             || Registry.GetValue(appearanceKey, "EnableTransparency", 1) is 0;
         SetCurrentValue(TransparencyLevelHintProperty,
             suppressTransparency ? [WindowTransparencyLevel.None] : nativeLevels);
