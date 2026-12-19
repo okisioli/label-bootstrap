@@ -329,9 +329,15 @@ public partial class MainWindow : Window
     private void LabelCellPreparingForEdit(object? sender, DataGridPreparingCellForEditEventArgs e)
     {
         cellEditor = e.EditingElement as TextBox;
-        cellEditor?.SelectAll();
+        if (cellEditor is { } editor)
+        {
+            editor.SelectAll();
+            editor.TextChanged += LabelEditorTextChanged;
+        }
         UpdateControls();
     }
+
+    private void LabelEditorTextChanged(object? sender, TextChangedEventArgs e) => UpdateControls();
 
     private void LabelGridKeyDown(object? sender, KeyEventArgs e)
     {
@@ -367,16 +373,21 @@ public partial class MainWindow : Window
             || e.EditingElement is not TextBox textBox)
             return;
 
-        var text = textBox.Text?.Trim() ?? "";
-        var entry = e.Column == PresetGrid.Columns[1]
+        UpdateLabel(label, EditedLabel(label, textBox, e.Column));
+    }
+
+    private LabelPresetEntry EditedLabel(LabelRow label, TextBox editor, DataGridColumn? column)
+    {
+        var text = editor.Text?.Trim() ?? "";
+        return column == PresetGrid.Columns[1]
             ? label.Entry with { Name = text == label.Name ? text : LabelName.Format(text) }
             : label.Entry with { Description = text };
-
-        UpdateLabel(label, entry);
     }
 
     private void LabelCellEditEnded(object? sender, DataGridCellEditEndedEventArgs e)
     {
+        if (cellEditor is { } editor)
+            editor.TextChanged -= LabelEditorTextChanged;
         cellEditor = null;
         UpdateControls();
         Dispatcher.UIThread.Post(RefreshLabelGrid);
@@ -518,7 +529,7 @@ public partial class MainWindow : Window
             presetRows.Add(new LabelRow(label) { SavedEntry = label });
     }
 
-    private async void SaveChangesClicked(object? sender, RoutedEventArgs e)
+    private async void ApplyChangesClicked(object? sender, RoutedEventArgs e)
     {
         if (profileRepository is not { } profile || githubToken is not { } token
             || SelectedRepository is not null || !PresetGrid.CommitEdit())
@@ -694,10 +705,14 @@ public partial class MainWindow : Window
         PresetGrid.IsReadOnly = comparing;
         PresetGrid.Columns[3].IsVisible = comparing;
         PresetGrid.Columns[4].IsVisible = !comparing;
-        AddLabelButton.IsVisible = SaveChangesButton.IsVisible = !comparing;
+        AddLabelButton.IsVisible = ApplyChangesButton.IsVisible = !comparing;
         AddLabelButton.IsEnabled = PresetGrid.IsEnabled;
-        SaveChangesButton.IsEnabled = PresetGrid.IsEnabled && (cellEditor is not null || HasDefaultEdits);
-        CancelButton.IsEnabled = PresetGrid.IsEnabled && (comparing || cellEditor is not null || HasDefaultEdits);
+        var defaultsEdited = HasDefaultEdits;
+        ApplyChangesButton.IsEnabled = PresetGrid.IsEnabled && (cellEditor is not null || defaultsEdited);
+        ApplyChangesButton.Classes.Set("accent", defaultsEdited ||
+            (cellEditor is { DataContext: LabelRow label } editor && EditedLabel(label, editor, PresetGrid.CurrentColumn) != label.Entry));
+        CancelButton.Content = comparing ? "Cancel" : "Discard";
+        CancelButton.IsEnabled = PresetGrid.IsEnabled && (comparing || cellEditor is not null || defaultsEdited);
         ApplyButton.IsVisible = comparing;
         ApplyButton.IsEnabled = PresetGrid.IsEnabled && comparisonPlan is { Failure: null }
             && SameRepository(SelectedRepository?.FullName, previewRepositoryName);

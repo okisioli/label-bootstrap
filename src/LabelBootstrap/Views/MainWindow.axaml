@@ -249,7 +249,7 @@
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
         <Button x:Name="AddLabelButton" Content="Add label" Click="AddLabelClicked" />
         <Button x:Name="CancelButton" Content="Cancel" Click="CancelClicked" />
-        <Button x:Name="SaveChangesButton" Content="Save changes" Click="SaveChangesClicked" />
+        <Button x:Name="ApplyChangesButton" Content="Apply Changes" Click="ApplyChangesClicked" />
         <Button x:Name="ApplyButton" Content="Apply Labels" Click="ApplyClicked" Classes="accent"
                 IsEnabled="False" />
       </StackPanel>
