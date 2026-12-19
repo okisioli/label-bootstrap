@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:behaviors="using:Okisioli.Teacups.UI.Behaviors.Avalonia"
+        xmlns:teacups="using:Okisioli.Teacups.UI.Controls.Avalonia"
         xmlns:i="using:Avalonia.Xaml.Interactivity"
         xmlns:models="using:LabelBootstrap.Models"
         xmlns:vm="using:LabelBootstrap.ViewModels"
@@ -42,6 +43,8 @@
     </Style>
   </Window.Styles>
   <Border x:Name="BackdropSurface">
+  <teacups:RootView x:Name="DialogHost">
+  <teacups:RootView.MainContent>
   <Grid RowDefinitions="Auto,*,Auto" Margin="26" RowSpacing="16">
     <StackPanel Spacing="8">
       <Grid x:Name="ConnectionActions" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" IsVisible="False">
@@ -255,5 +258,7 @@
       </StackPanel>
     </Grid>
   </Grid>
+  </teacups:RootView.MainContent>
+  </teacups:RootView>
   </Border>
 </Window>

@@ -8,5 +8,7 @@ Default labels load from your GitHub profile repository (`username/username`). T
 
 Search for a writable target repository and select it, or enter its full `owner/repo` name and press Enter. The selected repository appears above the comparison, which shows the proposed operations based on your saved default labels. Use an operation dropdown to skip an addition or keep an existing label. Select **Apply Labels**, then **Confirm Apply** to update the target and return to your defaults. Use the **×** beside the repository name or **Cancel** to clear the target.
 
+If you select a repository while default-label edits are pending, **Apply** saves them before opening the comparison, **Discard** compares using the saved defaults, and **Back** returns to the editor with your edits intact.
+
 Build with `dotnet build src/LabelBootstrap/LabelBootstrap.csproj -m:1`.
 To relaunch an existing build, run `./start.ps1 -NoBuild`.
