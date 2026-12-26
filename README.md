@@ -1,12 +1,22 @@
 # Label Bootstrap
 
-Label Bootstrap is an Avalonia desktop app for managing reusable GitHub labels and applying them to other repositories.
+## 💡 The purpose
 
-Install the .NET 10 SDK and GitHub CLI, then run `./start.ps1` from the checkout. The app can reuse your existing GitHub CLI session or start browser sign-in.
+Use the **same labels across your repos**. Define them _once_ in your **profile repository** and use it as a source of truth for syncing with other repos. Easily manage their titles, colours and descriptions. Update as necessary if needed, review changes and apply.
 
-Default labels load from your GitHub profile repository (`username/username`). The repository must exist and be writable. In **Default labels**, add or remove labels and edit their names, colors, and descriptions. Select **Apply Changes** to write the edits to your profile repository or **Discard** to revert them. Local JSON preset storage is deprecated.
+> **NOTE**: If you don't know what a _"profile repository"_ is, it's a special repo located at `githubl.com/{yourname}/{yourname} and it's also used to maintain your profile README.
 
-Search for a writable target repository and select it, or enter its full `owner/repo` name and press Enter. The selected repository appears above the comparison, which shows the proposed operations based on your saved default labels. Use an operation dropdown to skip an addition or keep an existing label. Select **Apply Labels**, then **Confirm Apply** to update the target and return to your defaults. Use the **×** beside the repository name or **Cancel** to clear the target.
+## 🎓 How to use
 
-Build with `dotnet build src/LabelBootstrap/LabelBootstrap.csproj -m:1`.
-To relaunch an existing build, run `./start.ps1 -NoBuild`.
+1. Make sure [GitHub CLI](https://cli.github.com/) is installed on your system
+2. [Download](https://github.com/okisioli/label-bootstrap/releases/) a release of this app for your OS
+3. Connect your GitHub account in the UI
+4. Review your default labels and adjust them to your liking
+5. Search for another of your repositories where'd you like to apply / sync the labels
+6. Review the diff and apply the changes
+
+### A few notes
+
+✅ Renaming a label in place or changing its color or description **preserves** its assignments to issues and PRs
+<br/>
+❌ Be sure to **review removals** before applying, as **deleting a label removes it** from existing issues and PRs
