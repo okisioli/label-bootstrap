@@ -2,7 +2,10 @@
 
 ## 💡 The purpose
 
-Use the **same labels across your repos**. Define them _once_ in your **profile repository** and use it as a source of truth for syncing with other repos. Easily manage their titles, colours and descriptions. Update as necessary if needed, review changes and apply.
+- Use the **same set of labels across multiple  repos**
+- Define them _once_ in your **profile repository** and use it as the **source of truth** for other repos
+- Easily manage their titles, colours and descriptions
+- Update as necessary if needed, review changes and apply
 
 > **NOTE**: If you don't know what a _"profile repository"_ is, it's a special repo located at `githubl.com/{yourname}/{yourname} and it's also used to maintain your profile README.
 
