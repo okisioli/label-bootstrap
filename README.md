@@ -9,14 +9,17 @@
 
 > **NOTE**: If you don't know what a _"profile repository"_ is, it's a special repo located at `githubl.com/{yourname}/{yourname} and it's also used to maintain your profile README.
 
-## 🎓 How to use
+## 🚀 Try it out
 
-1. Make sure [GitHub CLI](https://cli.github.com/) is installed on your system
-2. [Download](https://github.com/okisioli/label-bootstrap/releases/) a release of this app for your OS
-3. Connect your GitHub account in the UI
-4. Review your default labels and adjust them to your liking
-5. Search for another of your repositories where'd you like to apply / sync the labels
-6. Review the diff and apply the changes
+1. Get the application
+   - [Download](https://github.com/okisioli/label-bootstrap/releases/) a release for your OS, or
+   - Just [run it in your browser](https://okisioli.github.io/label-bootstrap/)
+2. Connect your GitHub account
+   - On Desktop, if you have the [GitHub CLI](https://cli.github.com/) installed, the app will connect through it
+   - Otherwise (and in the browser), you'll need to create a [GitHub access token](https://github.com/settings/tokens/new) with a `repo` scope
+3. Add, edit or remove your default labels until satisfied
+4. Search for another of your repositories where'd you like to apply / sync the labels
+5. Review the diff and apply the changes
 
 ### A few notes
 
