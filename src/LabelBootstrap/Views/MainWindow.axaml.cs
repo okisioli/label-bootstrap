@@ -54,7 +54,7 @@ public partial class MainWindow : Window
         this.connectionPreference = connectionPreference;
         InitializeComponent();
         dialogs = new DialogService(DialogHost.DialogNavigationPage, DialogHost.DialogSheet,
-            confirmOnBackNavigation: false, presentation: DialogPresentation.Platform);
+            DialogPresentation.Platform);
         ConfigureBackdrop();
         PresetGrid.ItemsSource = labels;
         PresetGrid.AddHandler(KeyDownEvent, LabelGridKeyDown, RoutingStrategies.Tunnel);
@@ -327,18 +327,18 @@ public partial class MainWindow : Window
         {
             var answer = await dialogs.ShowDialogAsync("Unsaved default labels", dialog => dialog
                 .Message("You have unsaved changes to your default labels. Apply or discard them before opening the repository comparison, or go back to keep editing.")
-                .Positive("Apply")
-                .Negative("Discard")
-                .Neutral("Back"));
+                .Confirm("Apply")
+                .Alternative("Discard")
+                .Cancel("Back"));
 
             if (lifetime.IsCancellationRequested)
                 return false;
 
             switch (answer.Choice)
             {
-                case DialogChoice.Positive:
+                case DialogChoice.Confirm:
                     return await ApplyDefaultChangesAsync();
-                case DialogChoice.Negative:
+                case DialogChoice.Alternative:
                     DiscardDefaultChanges();
                     return true;
                 default:
