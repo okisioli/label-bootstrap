@@ -12,6 +12,8 @@ using LabelBootstrap.Models;
 using LabelBootstrap.Services;
 using LabelBootstrap.ViewModels;
 using Okisioli.Teacups.Connect.GitHub;
+using Okisioli.Teacups.UI.Core;
+using Okisioli.Teacups.UI.Core.Avalonia;
 
 namespace LabelBootstrap.Views;
 
@@ -20,6 +22,7 @@ public partial class MainWindow : Window
     private readonly GitHubCliAuthentication authentication;
     private readonly GitHubRepositoryService repositories;
     private readonly GitHubConnectionPreference connectionPreference;
+    private readonly IDialogService dialogs;
     private readonly CancellationTokenSource lifetime = new();
     private readonly ObservableCollection<LabelRow> labels = [];
     private readonly List<LabelRow> presetRows = [];
@@ -37,6 +40,7 @@ public partial class MainWindow : Window
     private Flyout? colorFlyout;
     private bool cancelColorEdit;
     private bool busy;
+    private bool confirmingRepositorySelection;
     private LabelPlan? pendingApplyPlan;
 
     public MainWindow() : this(new GitHubCliAuthentication(), new GitHubRepositoryService(),
@@ -49,6 +53,8 @@ public partial class MainWindow : Window
         this.repositories = repositories;
         this.connectionPreference = connectionPreference;
         InitializeComponent();
+        dialogs = new DialogService(DialogHost.DialogNavigationPage, DialogHost.DialogSheet,
+            confirmOnBackNavigation: false, presentation: DialogPresentation.Platform);
         ConfigureBackdrop();
         PresetGrid.ItemsSource = labels;
         PresetGrid.AddHandler(KeyDownEvent, LabelGridKeyDown, RoutingStrategies.Tunnel);
@@ -289,15 +295,60 @@ public partial class MainWindow : Window
 
     private async Task SelectRepositoryAsync(GitHubRepository repository)
     {
-        if (!ready || busy || profileRepository is null || SelectedRepository is not null)
+        if (!ready || busy || confirmingRepositorySelection || profileRepository is null || SelectedRepository is not null)
+            return;
+
+        RepositoryPicker.IsDropDownOpen = false;
+        colorFlyout?.Hide();
+        if (!PresetGrid.CommitEdit() || (HasDefaultEdits && !await ResolveDefaultEditsAsync()))
+        {
+            if (!lifetime.IsCancellationRequested)
+            {
+                ClearRepositorySelection();
+                PresetGrid.Focus();
+            }
+            return;
+        }
+
+        if (lifetime.IsCancellationRequested)
             return;
 
         selectedRepository = repository;
         ResultText.Text = "";
-        RepositoryPicker.IsDropDownOpen = false;
         var refresh = RefreshRepositoryPreviewAsync();
         ClearRepositoryButton.Focus();
         await refresh;
+    }
+
+    private async Task<bool> ResolveDefaultEditsAsync()
+    {
+        confirmingRepositorySelection = true;
+        try
+        {
+            var answer = await dialogs.ShowDialogAsync("Unsaved default labels", dialog => dialog
+                .Message("You have unsaved changes to your default labels. Apply or discard them before opening the repository comparison, or go back to keep editing.")
+                .Positive("Apply")
+                .Negative("Discard")
+                .Neutral("Back"));
+
+            if (lifetime.IsCancellationRequested)
+                return false;
+
+            switch (answer.Choice)
+            {
+                case DialogChoice.Positive:
+                    return await ApplyDefaultChangesAsync();
+                case DialogChoice.Negative:
+                    DiscardDefaultChanges();
+                    return true;
+                default:
+                    return false;
+            }
+        }
+        finally
+        {
+            confirmingRepositorySelection = false;
+        }
     }
 
     private void ClearConnection()
@@ -515,6 +566,11 @@ public partial class MainWindow : Window
             return;
         }
 
+        DiscardDefaultChanges();
+    }
+
+    private void DiscardDefaultChanges()
+    {
         PresetGrid.CancelEdit();
         ReplaceDefaults(savedLabels);
         RefreshLabelGrid();
@@ -529,22 +585,24 @@ public partial class MainWindow : Window
             presetRows.Add(new LabelRow(label) { SavedEntry = label });
     }
 
-    private async void ApplyChangesClicked(object? sender, RoutedEventArgs e)
+    private async void ApplyChangesClicked(object? sender, RoutedEventArgs e) => await ApplyDefaultChangesAsync();
+
+    private async Task<bool> ApplyDefaultChangesAsync()
     {
         if (profileRepository is not { } profile || githubToken is not { } token
             || SelectedRepository is not null || !PresetGrid.CommitEdit())
-            return;
+            return false;
 
         if (presetRows.Any(row => row.IsNew))
         {
             ResultText.Text = "Enter a name for each label.";
-            return;
+            return false;
         }
 
         if (presetRows.Select(row => row.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != presetRows.Count)
         {
             ResultText.Text = "Each label needs a unique name.";
-            return;
+            return false;
         }
 
         var retained = presetRows.Select(row => row.SavedEntry).ToHashSet();
@@ -555,10 +613,10 @@ public partial class MainWindow : Window
         if (plan.Failure is { } failure)
         {
             ResultText.Text = failure;
-            return;
+            return false;
         }
 
-        await WriteLabelsAsync(profile, plan, savedLabels, token, savingDefaults: true);
+        return await WriteLabelsAsync(profile, plan, savedLabels, token, savingDefaults: true);
     }
 
     private async void ApplyClicked(object? sender, RoutedEventArgs e)
@@ -604,7 +662,7 @@ public partial class MainWindow : Window
         ResultText.Text = "";
     }
 
-    private async Task WriteLabelsAsync(GitHubRepository repository, LabelPlan plan,
+    private async Task<bool> WriteLabelsAsync(GitHubRepository repository, LabelPlan plan,
         IReadOnlyList<LabelPresetEntry> preview, string token, bool savingDefaults)
     {
         SetBusy(true);
@@ -626,7 +684,7 @@ public partial class MainWindow : Window
                         ReplaceDefaults(currentDefaults);
                         ResultText.Text = "The profile labels changed on GitHub. Review the refreshed comparison before applying.";
                     }
-                    return;
+                    return false;
                 }
             }
 
@@ -650,6 +708,7 @@ public partial class MainWindow : Window
             }
 
             ResultText.Text = $"{repository.FullName}: {result.Summary} {result.Failure}".TrimEnd();
+            return result.Failure is null;
         }
         catch (HttpRequestException error)
         {
@@ -678,6 +737,7 @@ public partial class MainWindow : Window
             if (!savingDefaults && SelectedRepository is null)
                 RepositoryPicker.Focus();
         }
+        return false;
     }
 
     private bool HasDefaultEdits => presetRows.Count != savedLabels.Count
