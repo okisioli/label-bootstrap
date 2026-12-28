@@ -34,6 +34,8 @@ public partial class MainWindow : Window
     private CancellationTokenSource? signInCancellation;
     private string? githubToken;
     private string? loadedAccount;
+    private bool connectedWithToken;
+    private bool cliAvailable;
     private bool ready;
     private TextBox? cellEditor;
     private LabelRow? newLabel;
@@ -53,6 +55,7 @@ public partial class MainWindow : Window
         this.repositories = repositories;
         this.connectionPreference = connectionPreference;
         InitializeComponent();
+        GitHubTokenBox.TextChanged += (_, _) => UpdateTokenButton();
         dialogs = new DialogService(DialogHost.DialogNavigationPage, DialogHost.DialogSheet,
             DialogPresentation.Platform);
         ConfigureBackdrop();
@@ -67,29 +70,60 @@ public partial class MainWindow : Window
     private async void OnOpened(object? sender, EventArgs e)
     {
         Opened -= OnOpened;
+        cliAvailable = IsGitHubCliOnPath();
         ready = true;
         UpdateControls();
 
         if (connectionPreference.IsSignedOut)
             ConnectionText.Text = "Signed out of Label Bootstrap.";
-        else if (!lifetime.IsCancellationRequested)
-            await ConnectAsync(allowBrowserSignIn: false);
+        else if (cliAvailable && !lifetime.IsCancellationRequested)
+            await ConnectAsync();
     }
 
-    private async void ConnectClicked(object? sender, RoutedEventArgs e) =>
+    private static bool IsGitHubCliOnPath()
+    {
+        var executable = OperatingSystem.IsWindows() ? "gh.exe" : "gh";
+        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (var directory in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (File.Exists(Path.Combine(directory.Trim('"'), executable)))
+                return true;
+        }
+
+        return false;
+    }
+
+    private void UpdateTokenButton() =>
+        ConnectTokenButton.IsEnabled = ready && !busy && !string.IsNullOrWhiteSpace(GitHubTokenBox.Text);
+
+    private async void ConnectTokenClicked(object? sender, RoutedEventArgs e)
+    {
+        if (busy || GitHubTokenBox.Text?.Trim() is not { Length: > 0 } token)
+            return;
+
+        GitHubTokenBox.Text = "";
+        await ConnectAsync(suppliedToken: token);
+    }
+
+    private async void ConnectCliClicked(object? sender, RoutedEventArgs e) =>
         await ConnectAsync(allowBrowserSignIn: true);
 
-    private async Task ConnectAsync(bool allowBrowserSignIn)
+    private async void RefreshGitHubClicked(object? sender, RoutedEventArgs e) =>
+        await ConnectAsync(allowBrowserSignIn: !connectedWithToken, suppliedToken: connectedWithToken ? githubToken : null);
+
+    private async Task ConnectAsync(bool allowBrowserSignIn = false, string? suppliedToken = null)
     {
         SetBusy(true);
         SignInPanel.IsVisible = false;
         ConnectionError.IsVisible = false;
-        ConnectionText.Text = "Checking GitHub CLI…";
+        ConnectionText.Text = suppliedToken is null ? "Checking GitHub CLI…" : "Checking GitHub token…";
         using var connection = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         connection.CancelAfter(TimeSpan.FromMinutes(15));
         try
         {
-            var account = await authentication.GetLoginAsync(connection.Token);
+            var account = suppliedToken is null
+                ? await authentication.GetLoginAsync(connection.Token)
+                : await repositories.GetLoginAsync(suppliedToken, connection.Token);
             if (account is null && allowBrowserSignIn)
             {
                 signInCancellation = connection;
@@ -107,7 +141,7 @@ public partial class MainWindow : Window
             }
 
             ConnectionText.Text = $"Signed in as @{account}. Loading GitHub labels and repositories…";
-            var token = await authentication.GetAccessTokenAsync(connection.Token);
+            var token = suppliedToken ?? await authentication.GetAccessTokenAsync(connection.Token);
             var choices = await repositories.ListWritableRepositoriesAsync(token, connection.Token);
             if (allowBrowserSignIn)
                 connectionPreference.ResumeSignIn();
@@ -132,6 +166,8 @@ public partial class MainWindow : Window
                 ReplaceDefaults(loadedLabels ?? []);
             loadedAccount = account;
             githubToken = token;
+            connectedWithToken = suppliedToken is not null;
+            GitHubTokenBox.Text = "";
             profileRepository = profile;
             ResultText.Text = "";
             repositoryChoices = choices.Where(repo => !SameRepository(repo.FullName, profileName)).ToArray();
@@ -146,21 +182,27 @@ public partial class MainWindow : Window
         {
             ClearConnection();
             ConnectionText.Text = "";
-            ReportConnectionError(error.IsMissing
-                ? "GitHub CLI (gh) was not found. Install it and try signing in again."
-                : error.Message);
+            if (error.IsMissing)
+            {
+                cliAvailable = false;
+                UpdateControls();
+            }
+            else
+                ReportConnectionError(error.Message);
         }
         catch (HttpRequestException error)
         {
             ClearConnection();
             ConnectionText.Text = "";
-            ReportConnectionError(GitHubRepositoryService.DescribeFailure(error));
+            ReportConnectionError(suppliedToken is not null && error.StatusCode == HttpStatusCode.Unauthorized
+                ? "GitHub rejected the token. Check that it is valid and try again."
+                : GitHubRepositoryService.DescribeFailure(error));
         }
         catch (JsonException)
         {
             ClearConnection();
             ConnectionText.Text = "";
-            ReportConnectionError("GitHub returned unreadable repositories or labels.");
+            ReportConnectionError("GitHub returned unreadable account, repository, or label data.");
         }
         catch (InvalidDataException error)
         {
@@ -355,6 +397,8 @@ public partial class MainWindow : Window
     {
         loadedAccount = null;
         githubToken = null;
+        connectedWithToken = false;
+        GitHubTokenBox.Text = "";
         profileRepository = null;
         repositoryChoices = [];
         ReplaceDefaults([]);
@@ -752,9 +796,13 @@ public partial class MainWindow : Window
     private void UpdateControls()
     {
         var connected = loadedAccount is not null;
-        ConnectButton.IsVisible = !connected;
+        ConnectPanel.IsVisible = !connected;
+        MissingCliText.IsVisible = ready && !cliAvailable;
+        GitHubTokenBox.IsEnabled = ready && !busy;
+        ConnectCliButton.IsEnabled = ready && cliAvailable && !busy;
+        UpdateTokenButton();
         ConnectionActions.IsVisible = RepositoryTarget.IsVisible = LabelWorkspace.IsVisible = WorkspaceActions.IsVisible = connected;
-        ConnectButton.IsEnabled = RefreshGitHubButton.IsEnabled = SignOutButton.IsEnabled = ready && !busy;
+        RefreshGitHubButton.IsEnabled = SignOutButton.IsEnabled = ready && !busy;
         var comparing = SelectedRepository is not null;
         RepositoryPicker.IsVisible = !comparing;
         RepositoryChip.IsVisible = comparing;

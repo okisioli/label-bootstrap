@@ -2,3 +2,14 @@
 **/bin/
 **/obj/
 .vs/
+
+# JetBrains IDE metadata and local settings
+.idea/
+.idea_modules/
+.fleet/
+.junie/
+.run/
+*.iml
+*.ipr
+*.iws
+*.DotSettings.user
