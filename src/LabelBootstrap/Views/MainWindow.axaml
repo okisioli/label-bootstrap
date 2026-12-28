@@ -60,6 +60,11 @@
                          FilterMode="ContainsOrdinal" MinimumPrefixLength="1" IsTextCompletionEnabled="False"
                          ValueMemberBinding="{ReflectionBinding FullName}"
                          RepositoryConfirmed="RepositoryConfirmed">
+          <views:RepositoryPickerBox.Styles>
+            <Style Selector="ListBoxItem">
+              <Setter Property="Focusable" Value="False" />
+            </Style>
+          </views:RepositoryPickerBox.Styles>
           <i:Interaction.Behaviors>
             <behaviors:ClearTextOnEscapeBehavior SelectAllFirst="True" />
           </i:Interaction.Behaviors>

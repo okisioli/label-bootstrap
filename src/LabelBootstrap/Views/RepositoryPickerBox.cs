@@ -13,7 +13,7 @@ internal sealed class RepositoryPickerBox : AutoCompleteBox
 {
     public RepositoryPickerBox()
     {
-        TextSelector = (search, _) => search;
+        TextSelector = (search, _) => search ?? string.Empty;
     }
 
     public event EventHandler<GitHubRepository>? RepositoryConfirmed;
