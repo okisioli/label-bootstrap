@@ -30,7 +30,6 @@ public partial class MainWindow : Window
     private GitHubRepository? profileRepository;
     private GitHubRepository? selectedRepository;
     private List<LabelPresetEntry> savedLabels = [];
-    private GitHubRepository[] repositoryChoices = [];
     private CancellationTokenSource? signInCancellation;
     private string? githubToken;
     private string? loadedAccount;
@@ -61,7 +60,6 @@ public partial class MainWindow : Window
         ConfigureBackdrop();
         PresetGrid.ItemsSource = labels;
         PresetGrid.AddHandler(KeyDownEvent, LabelGridKeyDown, RoutingStrategies.Tunnel);
-        RepositoryPicker.AddHandler(KeyDownEvent, RepositoryPickerKeyDown, RoutingStrategies.Tunnel);
         Opened += OnOpened;
         Closed += (_, _) => lifetime.Cancel();
         UpdateControls();
@@ -170,7 +168,7 @@ public partial class MainWindow : Window
             GitHubTokenBox.Text = "";
             profileRepository = profile;
             ResultText.Text = "";
-            repositoryChoices = choices.Where(repo => !SameRepository(repo.FullName, profileName)).ToArray();
+            var repositoryChoices = choices.Where(repo => !SameRepository(repo.FullName, profileName)).ToArray();
             ClearRepositorySelection();
             RepositoryPicker.ItemsSource = repositoryChoices;
             AccountText.Text = $"Connected as @{account}";
@@ -289,23 +287,6 @@ public partial class MainWindow : Window
     private static bool SameRepository(string? first, string? second) =>
         string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
 
-    private async void RepositoryPickerKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || busy)
-            return;
-
-        var search = RepositoryPicker.Text?.Trim();
-        if (search is not { Length: > 0 })
-            return;
-
-        var match = repositoryChoices.FirstOrDefault(repo => SameRepository(repo.FullName, search));
-        if (match is null)
-            return;
-
-        e.Handled = true;
-        await SelectRepositoryAsync(match);
-    }
-
     private async void ClearRepositoryClicked(object? sender, RoutedEventArgs e)
     {
         ClearRepositorySelection();
@@ -321,19 +302,8 @@ public partial class MainWindow : Window
         RepositoryPicker.Text = "";
     }
 
-    private void RepositoryChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        if (RepositoryPicker.SelectedItem is not GitHubRepository repository)
-            return;
-
-        // Let AutoCompleteBox finish committing its text and closing the dropdown first.
-        Dispatcher.UIThread.Post(async () =>
-        {
-            if (ReferenceEquals(RepositoryPicker.SelectedItem, repository)
-                && SameRepository(RepositoryPicker.Text, repository.FullName))
-                await SelectRepositoryAsync(repository);
-        });
-    }
+    private async void RepositoryConfirmed(object? sender, GitHubRepository repository) =>
+        await SelectRepositoryAsync(repository);
 
     private async Task SelectRepositoryAsync(GitHubRepository repository)
     {
@@ -400,7 +370,6 @@ public partial class MainWindow : Window
         connectedWithToken = false;
         GitHubTokenBox.Text = "";
         profileRepository = null;
-        repositoryChoices = [];
         ReplaceDefaults([]);
         RepositoryPicker.ItemsSource = null;
         ClearRepositorySelection();

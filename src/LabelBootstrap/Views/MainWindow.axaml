@@ -4,6 +4,7 @@
         xmlns:teacups="using:Okisioli.Teacups.UI.Controls.Avalonia"
         xmlns:i="using:Avalonia.Xaml.Interactivity"
         xmlns:models="using:LabelBootstrap.Models"
+        xmlns:views="using:LabelBootstrap.Views"
         xmlns:vm="using:LabelBootstrap.ViewModels"
         x:Class="LabelBootstrap.Views.MainWindow"
         Title="Label Bootstrap" Width="870" Height="610" MinWidth="690" MinHeight="460"
@@ -54,20 +55,25 @@
       </Grid>
       <StackPanel x:Name="RepositoryTarget" Spacing="6" IsVisible="False">
         <TextBlock Text="Apply your saved default labels to" FontWeight="SemiBold" />
-        <AutoCompleteBox x:Name="RepositoryPicker" PlaceholderText="Search for a target repository"
+        <views:RepositoryPickerBox x:Name="RepositoryPicker" PlaceholderText="Search for a target repository"
                          AutomationProperties.Name="Search for a target repository"
                          FilterMode="ContainsOrdinal" MinimumPrefixLength="1" IsTextCompletionEnabled="False"
                          ValueMemberBinding="{ReflectionBinding FullName}"
-                         SelectionChanged="RepositoryChanged">
+                         RepositoryConfirmed="RepositoryConfirmed">
+          <views:RepositoryPickerBox.Styles>
+            <Style Selector="ListBoxItem">
+              <Setter Property="Focusable" Value="False" />
+            </Style>
+          </views:RepositoryPickerBox.Styles>
           <i:Interaction.Behaviors>
             <behaviors:ClearTextOnEscapeBehavior SelectAllFirst="True" />
           </i:Interaction.Behaviors>
-          <AutoCompleteBox.ItemTemplate>
+          <views:RepositoryPickerBox.ItemTemplate>
             <DataTemplate x:DataType="models:GitHubRepository" x:CompileBindings="True">
               <TextBlock Text="{Binding FullName}" TextTrimming="CharacterEllipsis" />
             </DataTemplate>
-          </AutoCompleteBox.ItemTemplate>
-        </AutoCompleteBox>
+          </views:RepositoryPickerBox.ItemTemplate>
+        </views:RepositoryPickerBox>
         <Border x:Name="RepositoryChip" HorizontalAlignment="Left" CornerRadius="16"
                 Background="{DynamicResource SystemControlBackgroundBaseLowBrush}" IsVisible="False">
           <StackPanel Orientation="Horizontal" Spacing="8" Margin="12,3,4,3">
