@@ -15,6 +15,20 @@ internal sealed class GitHubRepositoryService(HttpClient http)
 
     public GitHubRepositoryService() : this(GitHubApi) { }
 
+    public async Task<string> GetLoginAsync(string token, CancellationToken cancellationToken)
+    {
+        if (token.Any(char.IsWhiteSpace))
+            throw new InvalidDataException("A GitHub token cannot contain whitespace.");
+
+        using var request = CreateRequest(HttpMethod.Get, "user", token);
+        using var response = await http.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        var account = await response.Content.ReadFromJsonAsync<GitHubAccount>(cancellationToken);
+        return account?.Login is { Length: > 0 } login
+            ? login
+            : throw new InvalidDataException("GitHub returned no account login.");
+    }
+
     public async Task<GitHubRepository[]> ListWritableRepositoriesAsync(string token, CancellationToken cancellationToken)
     {
         var repositories = await LoadPagesAsync<GitHubRepository>(
@@ -144,6 +158,8 @@ internal sealed class GitHubRepositoryService(HttpClient http)
         using var response = await http.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
     }
+
+    private sealed record GitHubAccount(string Login);
 
     private static HttpRequestMessage CreateRequest(HttpMethod method, string endpoint, string token)
     {

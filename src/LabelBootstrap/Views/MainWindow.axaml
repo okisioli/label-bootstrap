@@ -49,7 +49,7 @@
     <StackPanel Spacing="8">
       <Grid x:Name="ConnectionActions" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" IsVisible="False">
         <TextBlock x:Name="AccountText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-        <Button Grid.Column="1" x:Name="RefreshGitHubButton" Content="Refresh GitHub" Click="ConnectClicked" />
+        <Button Grid.Column="1" x:Name="RefreshGitHubButton" Content="Refresh GitHub" Click="RefreshGitHubClicked" />
         <Button Grid.Column="2" x:Name="SignOutButton" Content="Disconnect GitHub" Click="SignOutClicked" />
       </Grid>
       <StackPanel x:Name="RepositoryTarget" Spacing="6" IsVisible="False">
@@ -90,9 +90,19 @@
       </StackPanel>
     </StackPanel>
 
-    <Button x:Name="ConnectButton" Grid.Row="1" Content="Connect to GitHub" Classes="accent"
-            HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24,12"
-            Click="ConnectClicked" />
+    <StackPanel x:Name="ConnectPanel" Grid.Row="1" Spacing="8"
+                HorizontalAlignment="Center" VerticalAlignment="Center">
+      <TextBox x:Name="GitHubTokenBox" PasswordChar="●" PlaceholderText="GitHub personal access token"
+               AutomationProperties.Name="GitHub personal access token" IsUndoEnabled="False" />
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button x:Name="ConnectTokenButton" Content="Connect with Token" Classes="accent"
+                Padding="24,12" IsEnabled="False" Click="ConnectTokenClicked" />
+        <Button x:Name="ConnectCliButton" Content="Connect with CLI"
+                Padding="24,12" IsEnabled="False" Click="ConnectCliClicked" />
+      </StackPanel>
+      <TextBlock x:Name="MissingCliText" Text="GitHub CLI was not found on PATH."
+                 TextWrapping="Wrap" IsVisible="False" />
+    </StackPanel>
 
     <Border x:Name="LabelWorkspace" Grid.Row="1" BorderThickness="1" CornerRadius="8" Padding="16" IsVisible="False"
             Background="{DynamicResource WindowSurfaceBrush}"
